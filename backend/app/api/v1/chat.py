@@ -4,7 +4,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_current_user
+from app.core.rbac import require_permission
 from app.database import get_db
 from app.models import User
 from app.schemas.chat import ChatMessageResponse, ChatSessionResponse, SendMessageRequest
@@ -15,7 +15,7 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 
 @router.post("/sessions", response_model=ChatSessionResponse, status_code=201)
 async def create_session(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("chat:write")),
     db: AsyncSession = Depends(get_db),
 ):
     return await chat_service.create_session(db, current_user)
@@ -23,7 +23,7 @@ async def create_session(
 
 @router.get("/sessions", response_model=List[ChatSessionResponse])
 async def list_sessions(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("chat:read")),
     db: AsyncSession = Depends(get_db),
 ):
     return await chat_service.list_sessions(db, current_user)
@@ -32,7 +32,7 @@ async def list_sessions(
 @router.get("/sessions/{session_id}", response_model=List[ChatMessageResponse])
 async def get_messages(
     session_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("chat:read")),
     db: AsyncSession = Depends(get_db),
 ):
     return await chat_service.get_messages(db, session_id, current_user)
@@ -41,7 +41,7 @@ async def get_messages(
 @router.delete("/sessions/{session_id}", status_code=204)
 async def delete_session(
     session_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("chat:write")),
     db: AsyncSession = Depends(get_db),
 ):
     await chat_service.delete_session(db, session_id, current_user)
@@ -53,7 +53,7 @@ async def stream_message(
     body: SendMessageRequest,
     request: Request,
     background_tasks: BackgroundTasks,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("chat:write")),
     db: AsyncSession = Depends(get_db),
 ):
     generator = await chat_service.stream_response(

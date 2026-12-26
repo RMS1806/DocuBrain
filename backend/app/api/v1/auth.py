@@ -3,8 +3,12 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.core.dependencies import get_current_user
+from app.core.rbac import permissions_of, role_of
 from app.database import get_db
+from app.models import User
 from app.schemas.auth import Token, UserCreate
+from app.schemas.ops import Me
 from app.services import audit_service, auth_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -102,6 +106,16 @@ async def refresh(
     )
     _set_refresh_cookie(response, new_refresh_token)
     return {"access_token": access_token, "token_type": "bearer"}
+
+
+@router.get("/me", response_model=Me)
+async def me(current_user: User = Depends(get_current_user)):
+    """Who is signed in and what they may do, so the app only shows screens they can use."""
+    return {
+        "email": current_user.email,
+        "role": role_of(current_user),
+        "permissions": sorted(permissions_of(current_user)),
+    }
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

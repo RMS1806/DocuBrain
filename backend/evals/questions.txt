@@ -1,0 +1,60 @@
+btree|meaning|Which structure should I pick if I need to fetch everything between two dates quickly?
+hashidx|meaning|What lookup structure is great for exact matches but useless for sorting?
+gin|meaning|How do databases quickly find rows containing a given word inside long text?
+brin|meaning|What is a very small way to speed up queries on a huge table that only ever grows in time order?
+wal|meaning|How does a database avoid losing saved data when the power fails?
+mvcc|meaning|How can people read a table while someone else is changing it, without waiting?
+readcommitted|meaning|Why might the same select give me two different answers in one transaction?
+serializable|meaning|Two doctors both go off call because each saw the other on duty. What prevents this?
+normal2|meaning|What is wrong with a column that depends on only half of a combined key?
+normal3|meaning|A table stores the city name next to the postcode that determines it. Which rule is broken?
+sharding|meaning|How do I spread writes over many machines when one is not enough?
+replication|meaning|Why could switching to the backup database drop the last few orders?
+quorum|meaning|How do I size reads and writes over copies so I always see the newest value?
+cap|meaning|What do you have to give up when data centres cannot talk to each other?
+raft|meaning|How do servers agree on who is in charge after the old boss dies?
+twophase|meaning|Why can participants get stuck if the organiser of a distributed commit crashes?
+saga|meaning|How do I undo a flight booking when the later hotel booking fails, without a global lock?
+consistenthash|meaning|How can I add a cache server without nearly every key moving?
+bloom|meaning|What compact structure can say definitely not present but only maybe present?
+lru|meaning|Which cache policy throws away what nobody has touched for the longest time?
+lfu|meaning|Which cache policy keeps old hits around too long because of their high counts?
+stampede|meaning|Why does my database get flooded the moment one hot key times out?
+writeback|meaning|Which caching style risks losing data in a crash because saving happens later?
+writethrough|meaning|Which caching style is slower to save but never out of step with the disk?
+flowcontrol|meaning|How does a slow receiver tell the sender to hold back?
+congestion|meaning|How does a sender avoid overloading the routers in between?
+udp|meaning|Why would a voice call not bother resending lost packets?
+dns|meaning|What steps turn a website name into an address?
+tokenbucket|meaning|How can I allow short spikes of requests yet cap the average?
+breaker|meaning|How do I stop hammering a service that is already down?
+backoff|meaning|How should many clients space out their retries so they do not all return together?
+idempotency|meaning|How do I make sure a customer who clicks pay twice is billed once?
+process|meaning|Why does one browser tab crashing not take down the others?
+thread|meaning|What do workers inside the same program share and what is private to each?
+semaphore|meaning|How do I let at most ten workers use a resource at the same time?
+deadlockcond|meaning|What must all be true for tasks to wait on each other forever?
+thrashing|meaning|Why does my computer crawl and the disk stay busy when too many programs are open?
+srtf|meaning|Which scheduler is best for average wait but may never get to big jobs?
+roundrobin|meaning|Which scheduler gives everybody a fair slice of time in turn?
+repeatable|exact|What does SQLSTATE 40001 mean?
+deadlock40p01|exact|What does SQLSTATE 40P01 mean?
+http429|exact|What does a 429 mean?
+http503|exact|What does a 503 mean?
+http502|exact|What does a 502 mean?
+tls13|exact|What did TLS 1.3 remove?
+tcpclose|exact|What is TIME_WAIT for?
+tcphandshake|exact|What happens in SYN, SYN-ACK, ACK?
+bcnf|exact|What must a determinant be in BCNF?
+bcnf|exact|How is Boyce-Codd different from third normal form?
+mvcc|exact|What does VACUUM reclaim?
+gin|exact|What is a posting list?
+brin|exact|What does a BRIN index store?
+paging|exact|What does the TLB cache?
+http429|exact|What is Retry-After used for?
+mutex|exact|Who may unlock a mutex?
+quorum|exact|What does R + W > N guarantee?
+readcommitted|exact|What does READ COMMITTED see?
+repeatable|exact|What snapshot does REPEATABLE READ use?
+raft|exact|What are randomised election timeouts for?
+roundrobin|exact|What does a short time quantum cost?

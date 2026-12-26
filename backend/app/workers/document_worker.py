@@ -44,7 +44,9 @@ def _build_broker_url() -> str:
 
 BROKER_URL = _build_broker_url()
 
-celery_app = Celery("docubrain", broker=BROKER_URL, backend=BROKER_URL)
+celery_app = Celery(
+    "docubrain", broker=BROKER_URL, backend=BROKER_URL, include=["app.workers.ops_tasks"]
+)
 celery_app.conf.update(
     broker_connection_retry_on_startup=True,
     broker_connection_max_retries=20,

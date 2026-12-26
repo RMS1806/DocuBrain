@@ -3,7 +3,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Qu
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 
-from app.core.dependencies import get_current_user
+from app.core.rbac import require_permission
 from app.core.rate_limiter import upload_rate_limit
 from app.database import get_db
 from app.models import User
@@ -21,7 +21,7 @@ async def upload_document(
     request: Request,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("documents:write")),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(upload_rate_limit),  # 10 uploads/hr, checked before any I/O
 ):
@@ -62,7 +62,7 @@ async def upload_document(
 async def list_documents(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("documents:read")),
     db: AsyncSession = Depends(get_db),
 ):
     return await document_service.list_documents(db, current_user, skip, limit)
@@ -73,7 +73,7 @@ async def delete_document(
     doc_id: int,
     request: Request,
     background_tasks: BackgroundTasks,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("documents:write")),
     db: AsyncSession = Depends(get_db),
 ):
     result = await document_service.delete_document(db, doc_id, current_user)

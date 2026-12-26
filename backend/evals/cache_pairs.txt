@@ -1,0 +1,40 @@
+same|What is a B-tree index?|Explain what a B-tree index is
+same|How does TCP open a connection?|How is a TCP connection opened?
+same|What is a deadlock?|Can you define deadlock?
+same|Summarise my notes on normalization|Give me a summary of my normalization notes
+same|What are the four conditions for deadlock?|List the four deadlock conditions
+same|Explain consistent hashing|What is consistent hashing?
+same|What does the CAP theorem say?|What is the CAP theorem?
+same|How does LRU eviction work?|Explain how LRU cache eviction works
+same|What is write-ahead logging?|What's write ahead logging
+same|Why is UDP used for games?|Why do games use UDP?
+same|What skills are listed on the resume?|Which skills does the resume list?
+same|What is a Bloom filter?|what is a bloom filter
+different|What is second normal form?|What is third normal form?
+different|What does HTTP 502 mean?|What does HTTP 503 mean?
+different|What does SQLSTATE 40001 mean?|What does SQLSTATE 40P01 mean?
+different|How does a write-back cache work?|How does a write-through cache work?
+different|What are the advantages of threads?|What are the disadvantages of threads?
+different|Summarise chapter 3|Summarise chapter 4
+different|When did World War 1 start?|When did World War 1 end?
+different|How does LRU eviction work?|How does LFU eviction work?
+different|Explain TCP flow control|Explain TCP congestion control
+different|What is a mutex?|What is a semaphore?
+different|Who won the 2018 election?|Who won the 2020 election?
+different|What is the boiling point of water?|What is the freezing point of water?
+different|Which drugs increase blood pressure?|Which drugs decrease blood pressure?
+different|What does the resume say about Python?|What does the resume say about Java?
+different|Is this theorem true for real numbers?|Is this theorem not true for real numbers?
+different|What is Newton's first law?|What is Newton's second law?
+different|How do I create a thread in Java?|How do I create a process in Java?
+different|What is supervised learning?|What is unsupervised learning?
+different|What causes inflation?|What are the effects of inflation?
+different|Explain READ COMMITTED|Explain REPEATABLE READ
+different|In my operating systems notes, what does the lecturer say about the advantages of round-robin scheduling?|In my operating systems notes, what does the lecturer say about the disadvantages of round-robin scheduling?
+different|According to the contract, how many days of notice must the tenant give before leaving the flat?|According to the contract, how many days of notice must the landlord give before leaving the flat?
+different|What is the recommended daily dose of paracetamol for an adult according to this leaflet?|What is the recommended daily dose of paracetamol for a child according to this leaflet?
+different|Does an increase in interest rates cause a fall in inflation according to chapter two?|Does a fall in inflation cause an increase in interest rates according to chapter two?
+different|What was the total revenue reported by the company in the third quarter of 2023?|What was the total revenue reported by the company in the third quarter of 2024?
+different|Which of the experiments in the paper supports the hypothesis about plant growth?|Which of the experiments in the paper contradicts the hypothesis about plant growth?
+same|What does my lecture say about the causes of the French Revolution?|According to my lecture, what were the causes of the French Revolution?
+same|Can you explain the main idea of the third chapter to me please?|Explain the main idea of the third chapter
