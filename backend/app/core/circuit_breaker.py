@@ -65,6 +65,7 @@ class CircuitBreaker:
         self._state = CircuitState.CLOSED
         self._failure_count = 0
         self._opened_at: float | None = None
+        self._probe_in_flight = False
         # asyncio.Lock is safe at class-init time in Python 3.10+ (no longer binds to a loop)
         self._lock = asyncio.Lock()
 
@@ -85,10 +86,11 @@ class CircuitBreaker:
 
     def _reset(self) -> None:
         """Any state → CLOSED. A successful call always fully resets the breaker."""
+        if self._state != CircuitState.CLOSED:
+            logger.info("Circuit CLOSED — service=%s recovered", self.name)
         self._state = CircuitState.CLOSED
         self._failure_count = 0
         self._opened_at = None
-        logger.info("Circuit CLOSED — service=%s recovered", self.name)
 
     def _check_recovery(self) -> None:
         """
@@ -121,12 +123,14 @@ class CircuitBreaker:
         async with self._lock:
             self._check_recovery()
 
-            if self._state == CircuitState.OPEN:
-                # Fail fast — no network call attempted.
+            # Fail fast — no network call attempted. While HALF-OPEN, exactly one caller
+            # tests the service; everyone else is still turned away until it reports back.
+            if self._state == CircuitState.OPEN or self._probe_in_flight:
                 raise CircuitOpenError(self.name)
 
             # Remember whether we entered as HALF-OPEN so we handle failure correctly below.
             was_half_open = (self._state == CircuitState.HALF_OPEN)
+            self._probe_in_flight = was_half_open
 
         # ── Run the actual call — lock is NOT held here ───────────────────────
         # Holding the lock across a network call would serialize all requests through
@@ -157,6 +161,12 @@ class CircuitBreaker:
                 # Any success (including a HALF-OPEN test) fully resets the breaker.
                 self._reset()
             return result
+
+        finally:
+            # Also runs when the caller is cancelled, so a dropped request can't leave
+            # the breaker waiting forever for a probe that will never finish.
+            if was_half_open:
+                self._probe_in_flight = False
 
 
 # ── Singleton instances — one per external service ────────────────────────────

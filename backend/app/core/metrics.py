@@ -23,11 +23,12 @@ REQUEST_LATENCY = Histogram(
     name="http_request_duration_seconds",
     documentation="HTTP request latency in seconds.",
     labelnames=["method", "path"],
-    buckets=[0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0],
+    buckets=[0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0],
 )
 
 REQUESTS_IN_FLIGHT = Gauge(
     name="http_requests_in_progress",
     documentation="Number of HTTP requests currently being processed.",
-    labelnames=["method", "path"],
+    # No "path": the route template isn't known until the request has been routed.
+    labelnames=["method"],
 )

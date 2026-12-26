@@ -13,6 +13,8 @@ Enterprise-grade async SQLAlchemy 2.0 setup — hardened for cloud deployment.
 import asyncio
 import logging
 import ssl
+import uuid
+from collections.abc import AsyncIterator
 
 import asyncpg
 from sqlalchemy import create_engine
@@ -46,9 +48,9 @@ ASYNC_DATABASE_URL: str = _RAW_DB_URL.replace(
 ).replace("postgresql+psycopg2://", "postgresql+asyncpg://")
 
 # Celery workers use the plain psycopg2 URL (separate env var or derived).
-SYNC_DATABASE_URL: str = settings.SYNC_DATABASE_URL or _RAW_DB_URL.replace(
+SYNC_DATABASE_URL: str = (settings.SYNC_DATABASE_URL or _RAW_DB_URL).replace(
     "postgresql+asyncpg://", "postgresql://"
-)
+).replace("postgres://", "postgresql://", 1)
 
 # ── FIX 2: SSL Context ────────────────────────────────────────────────────────
 # Supabase (and most managed Postgres providers) REQUIRE SSL for external
@@ -89,6 +91,15 @@ else:
         "statement_cache_size": 0,
     }
     _sync_connect_args = {"connect_timeout": 10}
+
+
+# SQLAlchemy still *names* the statements it prepares (__asyncpg_stmt_1__, …), and those
+# names collide when PgBouncer hands the same server connection to two clients. Unique
+# names, plus no SQLAlchemy-side cache, make transaction pooling safe.
+_async_connect_args.update(
+    prepared_statement_cache_size=0,
+    prepared_statement_name_func=lambda: f"__asyncpg_{uuid.uuid4()}__",
+)
 
 
 # ── Async Engine (FastAPI) ─────────────────────────────────────────────────────
@@ -144,15 +155,21 @@ logger.info(
     if _using_replica else "disabled (falling back to primary)",
 )
 
-replica_engine = create_async_engine(
-    ASYNC_REPLICA_URL,
-    pool_pre_ping=True,
-    pool_size=5,
-    max_overflow=10,
-    pool_recycle=300,
-    pool_timeout=30,
-    echo=False,
-    connect_args=_async_connect_args,
+# Without a replica, share the primary's pool instead of opening a second one to the
+# same database.
+replica_engine = (
+    create_async_engine(
+        ASYNC_REPLICA_URL,
+        pool_pre_ping=True,
+        pool_size=5,
+        max_overflow=10,
+        pool_recycle=300,
+        pool_timeout=30,
+        echo=False,
+        connect_args=_async_connect_args,
+    )
+    if _using_replica
+    else async_engine
 )
 
 ReplicaSessionLocal = async_sessionmaker(
@@ -221,7 +238,7 @@ async def wait_for_db(max_retries: int = 12, initial_delay: float = 2.0) -> None
                 version[:80] if version else "unknown",
             )
             return
-        except (asyncpg.PostgresError, OSError, Exception) as exc:
+        except Exception as exc:
             # FIX 4: Detailed exception logging for cloud debugging.
             logger.warning(
                 "⏳ DB not ready (attempt %d/%d). Retrying in %.1fs…\n"
@@ -254,7 +271,7 @@ async def wait_for_db(max_retries: int = 12, initial_delay: float = 2.0) -> None
 
 # ── FastAPI Async Session Dependencies ────────────────────────────────────────
 
-async def get_db() -> AsyncSession:
+async def get_db() -> AsyncIterator[AsyncSession]:
     """
     Primary DB session — use for ALL writes and any read that must see the
     latest committed data (e.g. listing documents immediately after upload).
@@ -267,7 +284,7 @@ async def get_db() -> AsyncSession:
             raise
 
 
-async def get_read_db() -> AsyncSession:
+async def get_read_db() -> AsyncIterator[AsyncSession]:
     """
     Read-replica session — use for read-only endpoints where a few milliseconds
     of replication lag is acceptable: analytics dashboards, progress stats,

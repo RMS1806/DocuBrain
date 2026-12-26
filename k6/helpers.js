@@ -23,18 +23,17 @@ export const BASE_URL = __ENV.BASE_URL || 'http://localhost';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 // Override the default "any 4xx/5xx = failed" rule globally.
-// 400: setupUser register returns "Email already registered" on re-runs — expected.
+// 409: registering returns "Email already registered" on re-runs — expected.
 // 403: Nginx blocks /metrics — that IS the correct behaviour.
 // Without this, http_req_failed counts these intentional non-2xx responses as errors.
-http.setResponseCallback(http.expectedStatuses({ min: 200, max: 399 }, 400, 403));
+http.setResponseCallback(http.expectedStatuses({ min: 200, max: 399 }, 403, 409));
 
 
 /**
  * Register a new user account and return their credentials.
  *
- * Each VU (virtual user) must have a unique email — if two VUs try to
- * register the same email, one gets a 409 Conflict, which would be counted
- * as an error and skew your results.
+ * Each VU (virtual user) must have a unique email, so VUs don't share state.
+ * On a second run the accounts already exist and registering returns 409 — fine.
  *
  * We use a combination of VU ID (__VU) and iteration count (__ITER) to
  * guarantee uniqueness across all concurrent users and all test iterations.
@@ -65,7 +64,7 @@ export function register() {
   // This is intentional: we want to keep measuring even when some requests fail,
   // to see the ERROR RATE under load, not just whether one request worked.
   check(res, {
-    'register: status is 200': (r) => r.status === 200,
+    'register: created or already exists': (r) => r.status === 201 || r.status === 409,
   });
 
   return { email, password: 'LoadTest1234!' };
@@ -110,7 +109,7 @@ export function authHeaders(token) {
  * Create (or reuse) a fixed test user and return a valid token.
  *
  * Uses a fixed email so setup() works across multiple test runs:
- *   - First run:  register returns 200 → user created
+ *   - First run:  register returns 201 → user created
  *   - Later runs: register returns 409 → user already exists (fine, we ignore it)
  *   - Always:     login with fixed credentials → valid token
  *
@@ -121,7 +120,7 @@ export function setupUser() {
   const email    = 'loadtest-setup@example.com';
   const password = 'LoadTest1234!';
 
-  // Register — 200 (new user) or 409 (already exists) are both acceptable.
+  // Register — 201 (new user) or 409 (already exists) are both acceptable.
   http.post(
     `${BASE_URL}/auth/register`,
     JSON.stringify({ email, password, full_name: 'Load Test User' }),
