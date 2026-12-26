@@ -38,8 +38,13 @@ async def lifespan(app: FastAPI):
     # Schema is managed by Alembic — entrypoint.sh runs "alembic upgrade head"
     # before uvicorn starts, so the DB is always up to date by the time we get here.
 
-    ensure_bucket(get_s3_client(), settings.S3_BUCKET_NAME)
-    logger.info("MinIO bucket ready: %s", settings.S3_BUCKET_NAME)
+    # Storage trouble only breaks uploads and quizzes, so it must not stop sign-in and chat.
+    # A key limited to object access is also refused this check while uploads still work.
+    try:
+        ensure_bucket(get_s3_client(), settings.S3_BUCKET_NAME)
+        logger.info("Storage bucket ready: %s", settings.S3_BUCKET_NAME)
+    except Exception as exc:
+        logger.error("Storage check failed for bucket %s: %s", settings.S3_BUCKET_NAME, exc)
 
     yield
 

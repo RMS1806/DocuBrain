@@ -31,6 +31,11 @@ def get_s3_client() -> Minio:
     else:
         auth = {"credentials": IamAwsProvider()}
 
+    # Hosted S3-compatible services (Backblaze B2, Cloudflare R2): name the region, or the SDK
+    # asks the server for it, which keys limited to one bucket may not be allowed to do.
+    if settings.S3_ENDPOINT and is_secure:
+        auth["region"] = settings.AWS_REGION
+
     return Minio(endpoint, secure=is_secure, **auth)
 
 
