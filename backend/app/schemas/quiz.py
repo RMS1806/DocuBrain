@@ -1,7 +1,8 @@
-from datetime import datetime
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.common import UTCDateTime
 
 
 class QuizGenerateRequest(BaseModel):
@@ -19,8 +20,7 @@ class QuizItemResponse(BaseModel):
     correct_answer: Optional[int] = None
     explanation: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class QuizResponse(BaseModel):
@@ -28,11 +28,10 @@ class QuizResponse(BaseModel):
     document_id: int
     quiz_type: str
     item_count: int
-    created_at: datetime
+    created_at: UTCDateTime
     items: List[QuizItemResponse]
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class QuizListItem(BaseModel):
@@ -40,10 +39,9 @@ class QuizListItem(BaseModel):
     document_id: int
     quiz_type: str
     item_count: int
-    created_at: datetime
+    created_at: UTCDateTime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ── Attempt schemas ───────────────────────────────────────────────────────────
@@ -53,7 +51,7 @@ class QuizAttemptRequest(BaseModel):
     Submit answers for a quiz. Each element is the 0-based option index the user picked.
     Send null for a skipped question. For flashcard reviews, send an empty list.
     """
-    answers: List[Optional[int]] = Field(default_factory=list)
+    answers: List[Optional[Annotated[int, Field(ge=0, le=3)]]] = Field(default_factory=list)
 
 
 class AttemptBreakdownItem(BaseModel):
@@ -85,7 +83,7 @@ class RecentAttempt(BaseModel):
     score: Optional[int]
     total: Optional[int]
     score_pct: Optional[float]
-    completed_at: datetime
+    completed_at: UTCDateTime
 
 
 class ProgressStats(BaseModel):

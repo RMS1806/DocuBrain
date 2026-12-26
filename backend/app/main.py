@@ -8,7 +8,7 @@ All business logic has moved into api/v1/, services/, repositories/.
 
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,9 +17,9 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app.config import settings
 from app.core.logging import configure_logging
-from app.core.middleware import CorrelationIDMiddleware
+from app.core.middleware import CorrelationIDMiddleware, UnhandledErrorMiddleware
 from app.core.rate_limiter import general_rate_limit
-from app.database import async_engine, wait_for_db
+from app.database import async_engine, replica_engine, wait_for_db
 from app.infrastructure.redis_client import close_redis
 from app.infrastructure.s3 import ensure_bucket, get_s3_client
 from app.api.v1 import auth, documents, chat, network, quiz, progress, ws, analytics
@@ -46,6 +46,8 @@ async def lifespan(app: FastAPI):
     # ── Shutdown ──────────────────────────────────────────────────────────────
     logger.info("Shutting down…")
     await async_engine.dispose()
+    if replica_engine is not async_engine:
+        await replica_engine.dispose()
     await close_redis()
 
 
@@ -59,6 +61,8 @@ app = FastAPI(
 # Middleware executes in reverse registration order (last added = outermost).
 # CorrelationIDMiddleware is added last so it runs first on every request —
 # the UUID must exist before CORS headers or rate limiting touch the request.
+# UnhandledErrorMiddleware is added first (innermost) so its 500s still get CORS headers.
+app.add_middleware(UnhandledErrorMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
@@ -83,7 +87,7 @@ app.include_router(ws.router)
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "timestamp": datetime.utcnow().isoformat()}
+    return {"status": "ok", "timestamp": datetime.now(timezone.utc).isoformat()}
 
 
 @app.get("/metrics", include_in_schema=False)

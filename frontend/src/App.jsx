@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { motion, useMotionValue } from 'framer-motion';
 import Login from './Login';
 import Dashboard from './Dashboard';
+import { getToken, SESSION_ENDED } from './api';
 
 const CustomCursor = () => {
   const x = useMotionValue(-100);
@@ -18,7 +19,7 @@ const CustomCursor = () => {
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseover', over);
     };
-  }, []);
+  }, [x, y]);
 
   return (
     <motion.div className="fixed top-0 left-0 pointer-events-none z-[9999]" style={{ translateX: x, translateY: y }}>
@@ -33,17 +34,30 @@ const CustomCursor = () => {
 };
 
 const ProtectedRoute = ({ children }) => {
-  const token = localStorage.getItem('token');
-  if (!token) return <Navigate to="/login" replace />;
+  if (!getToken()) return <Navigate to="/login" replace />;
   return children;
 };
 
 function App() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const toLogin = () => navigate('/login', { replace: true });
+    // Signing out in one tab signs the others out too.
+    const onStorage = e => { if (e.key === 'token' && !e.newValue) toLogin(); };
+    window.addEventListener(SESSION_ENDED, toLogin);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(SESSION_ENDED, toLogin);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [navigate]);
+
   return (
     <>
       <CustomCursor />
       <Routes>
-        <Route path="/login" element={<Login />} />
+        <Route path="/login" element={getToken() ? <Navigate to="/dashboard" replace /> : <Login />} />
         <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>

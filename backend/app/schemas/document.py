@@ -1,5 +1,6 @@
-from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
+
+from app.schemas.common import UTCDateTime
 
 
 class DocumentResponse(BaseModel):
@@ -7,9 +8,8 @@ class DocumentResponse(BaseModel):
     filename: str
     content_type: str | None = None
     file_size: int | None = None
-    upload_date: datetime
+    upload_date: UTCDateTime
     status: str
     summary: str | None = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

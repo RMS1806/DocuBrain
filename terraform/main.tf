@@ -168,6 +168,13 @@ resource "aws_instance" "app" {
     aws_region          = var.aws_region
   })
 
+  # IMDSv2 only. The hop limit is 2 because the app runs inside a container, one network
+  # hop further away — with the default of 1 it can't fetch the IAM role's credentials.
+  metadata_options {
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
+
   # root_volume: the OS disk.
   root_block_device {
     volume_type           = "gp3"    # gp3 is the latest general-purpose SSD — cheaper than gp2

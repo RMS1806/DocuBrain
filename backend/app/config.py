@@ -32,12 +32,15 @@ class Settings:
         self.READ_REPLICA_URL: str = os.getenv("READ_REPLICA_URL", "")
 
         # ── Redis ─────────────────────────────────────────────────────────────
-        # REDIS_CACHE_URL takes precedence; falls back to REDIS_URL then local.
+        # App cache, refresh tokens and pub/sub: REDIS_CACHE_URL, else REDIS_URL.
         self.REDIS_URL: str = (
             os.getenv("REDIS_CACHE_URL")
             or os.getenv("REDIS_URL")
             or "redis://redis:6379/0"
         )
+        # Celery broker/results. Kept off the cache DB so flushing the cache can't
+        # delete queued jobs. Falls back to the same Redis on single-instance hosts.
+        self.CELERY_BROKER_URL: str = os.getenv("REDIS_URL") or self.REDIS_URL
 
         # ── S3 / Object Storage ───────────────────────────────────────────────
         self.AWS_ACCESS_KEY_ID: str = os.getenv("AWS_ACCESS_KEY_ID", "")
@@ -50,18 +53,23 @@ class Settings:
         self.GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
         self.PINECONE_API_KEY: str = os.getenv("PINECONE_API_KEY", "")
         self.PINECONE_INDEX_NAME: str = os.getenv("PINECONE_INDEX_NAME", "docubrain-index")
+        # Vectors are keyed by document id, and ids restart at 1 in every database. Give
+        # each environment that shares an index its own namespace, or they will read and
+        # overwrite each other's documents. Empty = Pinecone's default namespace.
+        self.PINECONE_NAMESPACE: str = os.getenv("PINECONE_NAMESPACE", "")
+        self.GEMINI_CHAT_MODEL: str = os.getenv("GEMINI_CHAT_MODEL") or "gemini-2.5-flash"
+        self.GEMINI_EMBED_MODEL: str = os.getenv("GEMINI_EMBED_MODEL") or "gemini-embedding-001"
 
         # ── CORS ──────────────────────────────────────────────────────────────
         self.FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
 
         # Comma-separated list of explicitly allowed origins.
         # Example production value: "https://docubrain.vercel.app,https://docubrain-staging.vercel.app"
-        _raw = os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
-        self.ALLOWED_ORIGINS: list[str] = [o.strip() for o in _raw.split(",") if o.strip()]
-
-        # Always allow localhost in case it wasn't included explicitly.
-        if "http://localhost:5173" not in self.ALLOWED_ORIGINS:
-            self.ALLOWED_ORIGINS.append("http://localhost:5173")
+        # FRONTEND_URL and localhost are always allowed as well. Browsers send origins
+        # without a trailing slash, so strip one if it was typed.
+        _raw = os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
+        _origins = [o.strip().rstrip("/") for o in [*_raw, self.FRONTEND_URL, "http://localhost:5173"]]
+        self.ALLOWED_ORIGINS: list[str] = list(dict.fromkeys(o for o in _origins if o))
 
     def validate(self) -> None:
         """Crash loudly at startup if any critical variable is missing."""

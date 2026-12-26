@@ -1,11 +1,12 @@
-from datetime import datetime
-from typing import List, Optional
+from typing import List
 
 from pydantic import BaseModel
 
+from app.schemas.common import UTCDateTime
+
 
 class WeeklyScoreTrend(BaseModel):
-    week_start: datetime
+    week_start: UTCDateTime
     avg_score_pct: float
     attempts: int
 

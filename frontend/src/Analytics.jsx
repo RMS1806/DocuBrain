@@ -1,9 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { BarChart2, FileText, Brain, MessageSquare, TrendingUp, BookOpen, Loader2, RefreshCw } from 'lucide-react';
-import { API_BASE } from './api';
-
-const getToken = () => localStorage.getItem('token');
+import { FileText, Brain, MessageSquare, TrendingUp, BookOpen, Loader2, RefreshCw } from 'lucide-react';
+import { apiJson } from './api';
 
 const STAT_CARDS = [
   { key: 'documents_uploaded', label: 'Documents',     icon: FileText,      bg: 'bg-terracotta-50', ic: 'text-terracotta-600', border: 'border-terracotta-200' },
@@ -28,17 +26,16 @@ const StatCard = ({ label, value, icon: Icon, bg, ic, border, i }) => (
 
 const WeeklyBarChart = ({ data }) => {
   if (!data?.length) return <p className="text-terracotta-600 text-sm text-center py-8 font-semibold">No data yet</p>;
-  const max = Math.max(...data.map(w => w.avg_score_pct ?? 0), 1);
 
   const fmtWeek = (isoStr) => {
-    const d = new Date(isoStr);
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    // Weeks start Monday 00:00 UTC; in local time that is Sunday west of Greenwich.
+    return new Date(isoStr).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
   };
 
   return (
     <div className="flex items-end gap-2 h-36 pt-4">
       {data.map((w, i) => {
-        const pct = ((w.avg_score_pct ?? 0) / max) * 100;
+        const pct = w.avg_score_pct ?? 0;  // bar height is the score itself, out of 100%
         return (
           <div key={i} className="flex-1 flex flex-col items-center gap-1.5 group">
             <span className="text-[10px] text-terracotta-700 opacity-0 group-hover:opacity-100 transition-opacity font-bold">
@@ -70,11 +67,9 @@ export default function Analytics() {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`${API_BASE}/analytics/dashboard`, { headers: { Authorization: `Bearer ${getToken()}` } });
-      if (!res.ok) throw new Error('Failed to load analytics');
-      setData(await res.json());
+      setData(await apiJson('/analytics/dashboard'));
     } catch (e) {
-      setError(e.message);
+      setError(e instanceof TypeError ? "Can't reach the server." : e.message);
     } finally {
       setLoading(false);
     }
@@ -105,12 +100,12 @@ export default function Analytics() {
           <h2 className="text-xl font-black text-terracotta-950">Analytics</h2>
           <p className="text-terracotta-700 text-sm mt-0.5 font-medium">Your study performance at a glance</p>
         </div>
-        <button onClick={load} className="p-2 rounded-xl glass glass-hover text-terracotta-600 hover:text-terracotta-900 transition-all">
+        <button aria-label="Refresh" onClick={load} className="p-2 rounded-xl glass glass-hover text-terracotta-600 hover:text-terracotta-900 transition-all">
           <RefreshCw className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {STAT_CARDS.map((cfg, i) => (
           <StatCard key={cfg.key} i={i} label={cfg.label} value={data?.[cfg.key]}
             icon={cfg.icon} bg={cfg.bg} ic={cfg.ic} border={cfg.border} />

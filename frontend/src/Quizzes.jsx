@@ -4,25 +4,15 @@ import {
   Brain, BookOpen, ChevronRight, ChevronLeft, CheckCircle2, XCircle,
   Loader2, Plus, RefreshCw, RotateCcw, Award, List,
 } from 'lucide-react';
-import { API_BASE } from './api';
-
-const getToken = () => localStorage.getItem('token');
-
-const authFetch = async (url, opts = {}) => {
-  const res = await fetch(`${API_BASE}${url}`, {
-    ...opts,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}`, ...(opts.headers ?? {}) },
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.detail ?? `Request failed (${res.status})`);
-  return body;
-};
+import { apiJson } from './api';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
 /* ─── Flashcard ─────────────────────────────────────────────────────────── */
-const FlashCard = ({ item, onNext, onPrev, current, total }) => {
+/* Rendered with key={item.id}, so each card starts on its front. */
+const FlashCard = ({ item, onNext, onPrev, onFinish, finishing, current, total }) => {
   const [flipped, setFlipped] = useState(false);
+  const isLast = current === total;
   return (
     <div className="flex flex-col items-center gap-6">
       <p className="text-xs text-terracotta-600 font-bold font-mono">{current} / {total}</p>
@@ -45,7 +35,7 @@ const FlashCard = ({ item, onNext, onPrev, current, total }) => {
       </div>
 
       <div className="flex items-center gap-4">
-        <button onClick={onPrev} disabled={current === 1}
+        <button onClick={onPrev} disabled={current === 1} aria-label="Previous card"
           className="p-2 rounded-xl glass glass-hover disabled:opacity-30 text-terracotta-600 transition-all">
           <ChevronLeft className="w-5 h-5" />
         </button>
@@ -53,11 +43,18 @@ const FlashCard = ({ item, onNext, onPrev, current, total }) => {
           className="px-5 py-2 rounded-xl bg-white/70 border border-terracotta-200 text-terracotta-800 text-sm font-bold hover:bg-white/90 transition-all">
           {flipped ? 'Hide' : 'Reveal'}
         </button>
-        <button onClick={() => { setFlipped(false); onNext(); }} disabled={current === total}
+        <button onClick={onNext} disabled={isLast} aria-label="Next card"
           className="p-2 rounded-xl glass glass-hover disabled:opacity-30 text-terracotta-600 transition-all">
           <ChevronRight className="w-5 h-5" />
         </button>
       </div>
+
+      {isLast && (
+        <button onClick={onFinish} disabled={finishing}
+          className="px-5 py-2.5 rounded-xl bg-terracotta-600 hover:bg-terracotta-700 disabled:bg-terracotta-300 text-white font-bold text-sm flex items-center gap-2 transition-all shadow-md shadow-terracotta-200">
+          {finishing ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Finish review
+        </button>
+      )}
     </div>
   );
 };
@@ -138,11 +135,7 @@ const MCQQuiz = ({ items, quizId, onFinish }) => {
     setError('');
     try {
       const orderedAnswers = items.map(it => answers[it.id] ?? null);
-      const res = await authFetch(`/quiz/${quizId}/attempt`, {
-        method: 'POST',
-        body: JSON.stringify({ answers: orderedAnswers }),
-      });
-      setResult(res);
+      setResult(await apiJson(`/quiz/${quizId}/attempt`, { method: 'POST', json: { answers: orderedAnswers } }));
       setSubmitted(true);
     } catch (e) {
       setError(e.message);
@@ -236,9 +229,9 @@ const GenerateForm = ({ documents, onGenerated }) => {
     setLoading(true);
     setError('');
     try {
-      const quiz = await authFetch('/quiz/generate', {
+      const quiz = await apiJson('/quiz/generate', {
         method: 'POST',
-        body: JSON.stringify({ document_id: Number(docId), quiz_type: type, count: Number(count) }),
+        json: { document_id: Number(docId), quiz_type: type, count: Number(count) },
       });
       onGenerated(quiz);
     } catch (err) {
@@ -284,7 +277,7 @@ const GenerateForm = ({ documents, onGenerated }) => {
             </div>
             <div>
               <label className="block text-xs font-bold text-terracotta-800 uppercase tracking-wider mb-1.5">Count (3–30)</label>
-              <input type="number" min="3" max="30" value={count} onChange={e => setCount(e.target.value)} className={sel} />
+              <input type="number" required min="3" max="30" value={count} onChange={e => setCount(e.target.value)} className={sel} />
             </div>
           </div>
           {error && <p className="text-red-700 text-xs bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-semibold">{error}</p>}
@@ -304,26 +297,32 @@ export default function Quizzes({ documents }) {
   const [quizList, setQuizList]       = useState([]);
   const [loadingList, setLoadList]    = useState(true);
   const [activeQuiz, setActiveQuiz]   = useState(null);
-  const [loadingQuiz, setLoadingQuiz] = useState(false);
+  const [loadingQuiz, setLoadingQuiz] = useState(null);  // id of the quiz being opened
+  const [finishing, setFinishing]     = useState(false);
+  const [error, setError]             = useState('');
   const [cardIndex, setCardIndex]     = useState(0);
   const [view, setView]               = useState('list');
 
   const fetchList = async () => {
     setLoadList(true);
-    try { setQuizList(await authFetch('/quiz/')); } catch { /* ignore */ }
+    setError('');
+    try { setQuizList(await apiJson('/quiz')); }
+    catch (err) { setError(err instanceof TypeError ? "Can't reach the server." : err.message); }
     finally { setLoadList(false); }
   };
   useEffect(() => { fetchList(); }, []);
 
   const openQuiz = async (id) => {
-    setLoadingQuiz(true);
+    if (loadingQuiz) return;
+    setLoadingQuiz(id);
+    setError('');
     try {
-      const quiz = await authFetch(`/quiz/${id}`);
+      const quiz = await apiJson(`/quiz/${id}`);
       setActiveQuiz(quiz);
       setCardIndex(0);
       setView('play');
-    } catch { /* ignore */ }
-    finally { setLoadingQuiz(false); }
+    } catch (err) { setError(err.message); }
+    finally { setLoadingQuiz(null); }
   };
 
   const handleGenerated = (quiz) => {
@@ -335,6 +334,17 @@ export default function Quizzes({ documents }) {
 
   const handleFinish = () => { setActiveQuiz(null); setView('list'); fetchList(); };
 
+  const finishReview = async () => {
+    setFinishing(true);
+    setError('');
+    try {
+      await apiJson(`/quiz/${activeQuiz.id}/attempt`, { method: 'POST', json: { answers: [] } });
+      handleFinish();
+    } catch (err) { setError(err.message); }
+    finally { setFinishing(false); }
+  };
+
+  const docName = (id) => documents.find(d => d.id === id)?.filename ?? `Doc #${id}`;
   const items   = activeQuiz?.items ?? [];
   const isFlash = activeQuiz?.quiz_type === 'flashcard';
 
@@ -352,11 +362,13 @@ export default function Quizzes({ documents }) {
               <List className="w-3.5 h-3.5" /> All Quizzes
             </button>
           )}
-          <button onClick={fetchList} className="p-2 rounded-xl glass glass-hover text-terracotta-600 hover:text-terracotta-900 transition-all">
+          <button aria-label="Refresh" onClick={fetchList} className="p-2 rounded-xl glass glass-hover text-terracotta-600 hover:text-terracotta-900 transition-all">
             <RefreshCw className="w-4 h-4" />
           </button>
         </div>
       </div>
+
+      {error && <p role="alert" className="text-red-700 text-xs bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-semibold">{error}</p>}
 
       <AnimatePresence mode="wait">
         {view === 'list' && (
@@ -390,11 +402,11 @@ export default function Quizzes({ documents }) {
                       <p className="text-sm font-bold text-terracotta-950">
                         {q.quiz_type === 'flashcard' ? 'Flashcard Set' : 'MCQ Quiz'} #{q.id}
                       </p>
-                      <p className="text-[11px] text-terracotta-600 mt-0.5 font-semibold">
-                        {q.item_count ?? '?'} items · Doc #{q.document_id}
+                      <p className="text-[11px] text-terracotta-600 mt-0.5 font-semibold truncate">
+                        {q.item_count ?? '?'} items · {docName(q.document_id)}
                       </p>
                     </div>
-                    {loadingQuiz
+                    {loadingQuiz === q.id
                       ? <Loader2 className="w-4 h-4 text-terracotta-400 animate-spin shrink-0" />
                       : <ChevronRight className="w-4 h-4 text-terracotta-400 group-hover:text-terracotta-800 transition-colors shrink-0" />
                     }
@@ -408,7 +420,8 @@ export default function Quizzes({ documents }) {
         {view === 'play' && activeQuiz && (
           <motion.div key="play" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
             {isFlash
-              ? <FlashCard item={items[cardIndex]} current={cardIndex + 1} total={items.length}
+              ? <FlashCard key={items[cardIndex].id} item={items[cardIndex]} current={cardIndex + 1} total={items.length}
+                  onFinish={finishReview} finishing={finishing}
                   onNext={() => setCardIndex(p => Math.min(items.length - 1, p + 1))}
                   onPrev={() => setCardIndex(p => Math.max(0, p - 1))} />
               : <MCQQuiz items={items} quizId={activeQuiz.id} onFinish={handleFinish} />

@@ -15,6 +15,9 @@
 #   - Pull request to main       → lint + test only (no build or deploy)
 #   - Manual trigger             → full pipeline (useful for forced redeploy)
 #
+# Build and deploy are skipped until the repository variable DEPLOY_ENABLED is "true"
+# (Settings → Secrets and variables → Actions → Variables). Set it once these exist:
+#
 # Required GitHub Secrets (Settings → Secrets → Actions):
 #   DOCKER_USERNAME   : Docker Hub username
 #   DOCKER_PASSWORD   : Docker Hub access token (not password — tokens are revocable)
@@ -174,7 +177,7 @@ jobs:
     name: Build & Push Docker Image
     runs-on: ubuntu-latest
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: vars.DEPLOY_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     # Make the image tag available to the deploy job via job output.
     # Jobs run on separate VMs — the only way to pass data between them is
@@ -216,7 +219,7 @@ jobs:
         with:
           images: ${{ secrets.DOCKER_USERNAME }}/docubrain
           tags: |
-            type=sha,prefix=,format=short
+            type=sha,prefix=,format=short,priority=1000
             type=raw,value=latest
 
       # Build the multi-stage Dockerfile and push both tags to Docker Hub.
@@ -241,7 +244,7 @@ jobs:
     name: Deploy to Production
     runs-on: ubuntu-latest
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: vars.DEPLOY_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     # environment: links this job to a GitHub "Environment" (Settings → Environments).
     # Environments can have:
@@ -274,9 +277,10 @@ jobs:
             echo "=== Pulling image: $IMAGE ==="
             docker pull "$IMAGE"
 
-            echo "=== Stopping old container ==="
+            echo "=== Stopping old container (kept for rollback) ==="
+            docker rm -f docubrain_backend_old 2>/dev/null || true
             docker stop docubrain_backend 2>/dev/null || true   # ignore if not running
-            docker rm   docubrain_backend 2>/dev/null || true
+            docker rename docubrain_backend docubrain_backend_old 2>/dev/null || true
 
             echo "=== Starting new container ==="
             docker run -d \
@@ -284,14 +288,26 @@ jobs:
               --restart unless-stopped \
               --env-file ${{ secrets.DEPLOY_ENV_FILE }} \
               --network docubrain_network \
+              --network-alias backend \
               "$IMAGE"
 
-            echo "=== Waiting for health check ==="
-            sleep 5
-            docker exec docubrain_backend wget -qO- http://localhost:8000/health \
-              || (echo "Health check FAILED — rolling back" && \
-                  docker stop docubrain_backend && \
-                  exit 1)
+            echo "=== Waiting for health check (migrations run first) ==="
+            # python, not wget: the image is python-slim, which has neither wget nor curl.
+            healthy=false
+            for _ in $(seq 1 30); do
+              if docker exec docubrain_backend python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)" 2>/dev/null; then
+                healthy=true; break
+              fi
+              sleep 2
+            done
+            if [ "$healthy" != true ]; then
+              echo "Health check FAILED — rolling back"
+              docker logs --tail 50 docubrain_backend || true
+              docker rm -f docubrain_backend
+              docker rename docubrain_backend_old docubrain_backend && docker start docubrain_backend
+              exit 1
+            fi
+            docker rm docubrain_backend_old 2>/dev/null || true
 
             echo "=== Removing old images (keep last 3) ==="
             docker images "${{ secrets.DOCKER_USERNAME }}/docubrain" \
@@ -322,7 +338,7 @@ jobs:
     name: Post-deploy Smoke Test (Production)
     runs-on: ubuntu-latest
     needs: deploy
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: vars.DEPLOY_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     steps:
       - name: Checkout code
