@@ -1,8 +1,8 @@
 """
 app/services/rag_service.py
 
-RAG pipeline: embeddings, vector store operations, and LLM streaming.
-Pinecone client access is delegated to the infrastructure layer.
+RAG pipeline: chunking, embeddings, the passage stores, and answering a question.
+Searching lives in retrieval_service, model choice in llm_router.
 """
 
 import logging
@@ -12,12 +12,15 @@ from typing import Any
 
 import anyio
 from google.genai import types
-from langchain_google_genai import ChatGoogleGenerativeAI
 
 from app.config import settings
-from app.core.circuit_breaker import gemini_breaker, pinecone_breaker
+from app.core.circuit_breaker import pinecone_breaker
+from app.database import SessionLocal
 from app.infrastructure.gemini_client import get_gemini_client
 from app.infrastructure.pinecone_client import EMBED_DIMENSIONS, get_pinecone_index
+from app.models import Document, DocumentChunk
+from app.services import llm_router, retrieval_service
+from app.services.telemetry import Trace
 
 logger = logging.getLogger(__name__)
 
@@ -74,13 +77,52 @@ def add_to_vector_store(text: str, metadata: dict) -> int:
             vectors=vectors[i: i + UPSERT_BATCH_SIZE], namespace=settings.PINECONE_NAMESPACE
         )
 
+    save_chunks(doc_id, metadata["user_id"], chunks)
     logger.info("Upserted %d chunk(s) for doc_id=%s into Pinecone.", len(chunks), doc_id)
     return len(chunks)
+
+
+def save_chunks(doc_id: int, user_id: int, chunks: list[str]) -> bool:
+    """
+    Keep a copy of the passages in Postgres for keyword search, replacing any from an
+    earlier attempt. Returns False if the document was deleted in the meantime.
+    """
+    with SessionLocal() as db:
+        # Lock the row so a delete at this moment can't leave orphans or fail the insert.
+        if db.get(Document, doc_id, with_for_update={"key_share": True, "read": True}) is None:
+            return False
+        db.query(DocumentChunk).filter(DocumentChunk.document_id == doc_id).delete()
+        db.add_all(
+            DocumentChunk(document_id=doc_id, user_id=user_id, chunk_index=i, content=chunk)
+            for i, chunk in enumerate(chunks)
+        )
+        db.commit()
+        return True
 
 
 def _listed_ids(page: Any) -> list[str]:
     """index.list() yields pages of ids or of objects with an id, depending on SDK version."""
     return [getattr(item, "id", item) for item in getattr(page, "vectors", page)]
+
+
+def fetch_chunks(doc_id: int, user_id: int) -> list[str]:
+    """
+    Read a document's passages back from Pinecone, in order. Empty unless every one is there
+    and belongs to this user: another database may have used the same document number.
+    """
+    index = get_pinecone_index()
+    namespace = settings.PINECONE_NAMESPACE
+    ids = [i for page in index.list(prefix=f"{doc_id}_", namespace=namespace) for i in _listed_ids(page)]
+    found: dict[int, str] = {}
+    for i in range(0, len(ids), UPSERT_BATCH_SIZE):
+        for key, vector in index.fetch(ids=ids[i: i + UPSERT_BATCH_SIZE], namespace=namespace).vectors.items():
+            meta = vector.metadata or {}
+            if meta.get("user_id") != user_id:
+                return []
+            found[int(key.rsplit("_", 1)[1])] = meta.get("text", "")
+    if sorted(found) != list(range(len(found))):
+        return []
+    return [found[i] for i in range(len(found))]
 
 
 def delete_from_vector_store(doc_id: int) -> None:
@@ -124,70 +166,29 @@ def _build_prompt(context: str, history_block: str, question: str) -> str:
     )
 
 
-def _chunk_to_text(content: str | list) -> str:
-    """Newer Gemini models return a list of content parts instead of a plain string."""
-    if isinstance(content, str):
-        return content
-    return "".join(
-        part if isinstance(part, str) else part.get("text", "")
-        for part in content
-        if isinstance(part, str) or part.get("type", "text") == "text"
-    )
-
-
 async def stream_rag_response(
     query_text: str,
     history: list[dict[str, str]],
     user_id: int,
+    trace: Trace | None = None,
 ) -> AsyncIterator[dict]:
     """
-    Embed query → Pinecone similarity search → build prompt → stream Gemini tokens.
+    Find passages → build prompt → stream from the best available model.
 
     `history` is the conversation *before* this question.
     Yields {"type": "token", "value": str} events, then one {"type": "sources"} event.
-    Raises CircuitOpenError when Gemini or Pinecone is known to be down.
+    Raises CircuitOpenError when search or every model is known to be down.
     """
-    q_embedding = (
-        await gemini_breaker.call(
-            lambda: anyio.to_thread.run_sync(embed_texts_sync, [query_text], "RETRIEVAL_QUERY")
-        )
-    )[0]
+    trace = trace or Trace(kind="chat", user_id=user_id)
 
-    def _pinecone_query():
-        return get_pinecone_index().query(
-            vector=q_embedding,
-            top_k=5,
-            include_metadata=True,
-            filter={"user_id": user_id},
-            namespace=settings.PINECONE_NAMESPACE,
-        )
-
-    response = await pinecone_breaker.call(lambda: anyio.to_thread.run_sync(_pinecone_query))
-
-    passages: list[str] = []
-    sources: list[str] = []
-    for match in response.matches:
-        meta = match.metadata or {}
-        if not meta.get("text"):
-            continue
-        source = meta.get("source", "Unknown")
-        passages.append(f"[Source: {source}]\n{meta['text']}")
-        if source not in sources:
-            sources.append(source)
-
-    context_text = "\n\n---\n\n".join(passages) or "No relevant documents found."
+    passages, trace.retrieval_mode, trace.retrieval_ms = await retrieval_service.search(query_text, user_id)
+    sources = list(dict.fromkeys(p.source for p in passages))
+    context = "\n\n---\n\n".join(f"[Source: {p.source}]\n{p.text}" for p in passages)
     history_block = "\n".join(
         f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content']}" for m in history
     )
 
-    model = ChatGoogleGenerativeAI(
-        model=settings.GEMINI_CHAT_MODEL,
-        temperature=0.7,
-        google_api_key=settings.GEMINI_API_KEY,
-    )
-    async for chunk in model.astream(_build_prompt(context_text, history_block, query_text)):
-        text = _chunk_to_text(chunk.content)
-        if text:
-            yield {"type": "token", "value": text}
-
+    prompt = _build_prompt(context or "No relevant documents found.", history_block, query_text)
+    async for token in llm_router.stream_text(prompt, trace):
+        yield {"type": "token", "value": token}
     yield {"type": "sources", "value": sources}

@@ -18,15 +18,15 @@ import logging
 
 import anyio
 from fastapi import HTTPException
-from google.genai import types
 
 from app.config import settings
 from app.core.circuit_breaker import CircuitOpenError, gemini_breaker, s3_breaker
-from app.infrastructure.gemini_client import get_gemini_client, is_quota_error
+from app.infrastructure.gemini_client import is_quota_error
 from app.infrastructure.s3 import download_bytes_from_s3, get_s3_client
 from app.models import User
 from app.models.quiz import Quiz
 from app.repositories import document_repository, quiz_repository
+from app.services import llm_router, telemetry
 from app.workers.document_worker import UnreadablePdfError, extract_pdf_text
 
 logger = logging.getLogger(__name__)
@@ -38,16 +38,7 @@ _MAX_TEXT_CHARS = 500_000  # ~125K tokens — well within Gemini Flash's 1M cont
 
 def _call_gemini(prompt: str) -> str:
     """Call Gemini and return the raw JSON string."""
-    response = get_gemini_client().models.generate_content(
-        model=settings.GEMINI_CHAT_MODEL,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json", temperature=0.7
-        ),
-    )
-    if not response.text:
-        raise ValueError("Gemini returned no text (blocked or cut off)")
-    return response.text
+    return llm_router.generate_json(prompt, telemetry.current_trace.get())
 
 
 # ── Prompt builders ───────────────────────────────────────────────────────────
@@ -168,13 +159,17 @@ async def generate_quiz(
 
     # Build prompt and call Gemini (sync SDK → thread, guarded by circuit breaker)
     prompt = _quiz_prompt(text, count) if quiz_type == "quiz" else _flashcard_prompt(text, count)
+    trace = telemetry.Trace(kind=quiz_type, user_id=current_user.id, models=await llm_router.models_to_try())
+    token = telemetry.current_trace.set(trace)  # worker threads inherit it
     try:
         raw_json: str = await gemini_breaker.call(
             lambda: anyio.to_thread.run_sync(lambda: _call_gemini(prompt))
         )
     except CircuitOpenError as exc:
+        trace.fail(exc)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
+        trace.fail(exc)
         if is_quota_error(exc):
             raise HTTPException(
                 status_code=503,
@@ -185,6 +180,9 @@ async def generate_quiz(
         raise HTTPException(
             status_code=502, detail="The AI service couldn't generate this. Please try again."
         ) from exc
+    finally:
+        telemetry.current_trace.reset(token)
+        await telemetry.save(trace)
 
     # Parse response. Gemini sometimes returns the bare list instead of {"items": [...]}.
     try:

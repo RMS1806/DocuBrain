@@ -22,8 +22,7 @@ celery==5.6.3                       # Background task processing
 minio==7.2.20                       # S3-compatible client (MinIO / AWS S3)
 
 # ── AI / RAG Pipeline ────────────────────────────────────────────────────────
-google-genai==2.10.0          # Gemini SDK (embeddings + quiz generation)
-langchain-google-genai==4.2.6       # LangChain ↔ Gemini chat integration
+google-genai==2.10.0          # Gemini SDK (embeddings, chat, quizzes)
 pinecone==9.1.0                     # Vector database client
 
 # ── PDF Processing ────────────────────────────────────────────────────────────

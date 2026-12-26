@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   FileText, MessageSquare, Brain, BarChart2, TrendingUp,
-  LogOut, Bell, X, CheckCircle2, AlertCircle, ChevronRight, User, Layers,
+  LogOut, Bell, X, CheckCircle2, AlertCircle, ChevronRight, User, Layers, Activity,
 } from 'lucide-react';
 import { apiJson, getUserEmail, logout } from './api';
 import useNotifications from './useNotifications';
@@ -11,6 +11,7 @@ import ChatInterface  from './ChatInterface';
 import Analytics     from './Analytics';
 import Progress      from './Progress';
 import Quizzes       from './Quizzes';
+import AiOps         from './AiOps';
 
 /* ─── Background orbs ────────────────────────────────────────────────────── */
 const Orbs = () => (
@@ -45,6 +46,7 @@ const NAV = [
   { id: 'analytics', label: 'Analytics',   icon: BarChart2     },
   { id: 'progress',  label: 'Progress',    icon: TrendingUp    },
 ];
+const OPS_NAV = { id: 'ops', label: 'AI Ops', icon: Activity };
 
 const NavItem = ({ id, label, icon: Icon, active, onClick }) => (
   <button onClick={() => onClick(id)} aria-label={label} title={label}
@@ -68,6 +70,7 @@ export default function Dashboard() {
   const [toasts, setToasts]             = useState([]);  // the same, but gone after 6 s
   const [showNotifs, setShowNotifs]     = useState(false);
   const [unread, setUnread]             = useState(0);
+  const [canSeeOps, setCanSeeOps]       = useState(false);
 
   // The spinner shows only before the first load; later refreshes keep the list in place.
   const fetchDocuments = useCallback(async () => {
@@ -80,6 +83,12 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => { fetchDocuments(); }, [fetchDocuments]);
+
+  // Admins only. The server checks this too; here it just decides whether to show the tab.
+  useEffect(() => {
+    apiJson('/auth/me').then(me => setCanSeeOps(me.permissions.includes('ops:read'))).catch(() => {});
+  }, []);
+  const nav = canSeeOps ? [...NAV, OPS_NAV] : NAV;
 
   // Backstop for a missed push: keep checking while anything is still being processed.
   const isProcessing = documents.some(d => d.status === 'pending' || d.status === 'processing');
@@ -136,7 +145,7 @@ export default function Dashboard() {
 
         {/* Nav */}
         <nav className="flex-1 px-1.5 md:px-3 py-3 space-y-0.5 overflow-y-auto">
-          {NAV.map(item => (
+          {nav.map(item => (
             <NavItem key={item.id} {...item} active={activeTab === item.id} onClick={setActiveTab} />
           ))}
         </nav>
@@ -168,7 +177,7 @@ export default function Dashboard() {
             borderBottom: '1px solid rgba(255,248,240,0.88)',
           }}>
           <h1 className="text-sm font-bold text-terracotta-900 capitalize">
-            {NAV.find(n => n.id === activeTab)?.label ?? 'Dashboard'}
+            {nav.find(n => n.id === activeTab)?.label ?? 'Dashboard'}
           </h1>
 
           <div className="relative">
@@ -223,6 +232,7 @@ export default function Dashboard() {
               {activeTab === 'quizzes'   && <Quizzes documents={documents} />}
               {activeTab === 'analytics' && <Analytics />}
               {activeTab === 'progress'  && <Progress />}
+              {activeTab === 'ops' && canSeeOps && <AiOps />}
             </motion.div>
           </AnimatePresence>
         </main>

@@ -57,8 +57,17 @@ class Settings:
         # each environment that shares an index its own namespace, or they will read and
         # overwrite each other's documents. Empty = Pinecone's default namespace.
         self.PINECONE_NAMESPACE: str = os.getenv("PINECONE_NAMESPACE", "")
-        self.GEMINI_CHAT_MODEL: str = os.getenv("GEMINI_CHAT_MODEL") or "gemini-2.5-flash"
+        self.GEMINI_CHAT_MODEL: str = os.getenv("GEMINI_CHAT_MODEL") or "gemini-3.5-flash-lite"
+        # Answers when the main model fails or is misbehaving. Same value as the main model = off.
+        self.GEMINI_FALLBACK_MODEL: str = os.getenv("GEMINI_FALLBACK_MODEL") or "gemini-3.1-flash-lite"
         self.GEMINI_EMBED_MODEL: str = os.getenv("GEMINI_EMBED_MODEL") or "gemini-embedding-001"
+
+        # ── Operations ────────────────────────────────────────────────────────
+        # Accounts that may open the AI Ops screen, comma-separated. Register the account
+        # before listing it here: sign-up does not verify that an address is yours.
+        self.ADMIN_EMAILS: set[str] = {
+            e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()
+        }
 
         # ── CORS ──────────────────────────────────────────────────────────────
         self.FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
