@@ -324,3 +324,17 @@ async def test_circuit_breaker_opens_then_lets_one_probe_through():
     breaker.recovery_timeout = 0
     assert await breaker.call(probe) == "ok"
     assert breaker.state.value == "closed"
+
+
+def test_hosted_storage_uses_configured_region(monkeypatch):
+    from app.config import settings
+    from app.infrastructure.s3 import get_s3_client
+
+    monkeypatch.setattr(settings, "AWS_ACCESS_KEY_ID", "key")
+    monkeypatch.setattr(settings, "AWS_SECRET_ACCESS_KEY", "secret")
+    monkeypatch.setattr(settings, "AWS_REGION", "us-east-005")
+    monkeypatch.setattr(settings, "S3_ENDPOINT", "https://s3.us-east-005.backblazeb2.com")
+    # Signing needs the region. With none set, the SDK would call the server to find it.
+    url = get_s3_client().presigned_get_object("bucket", "file.pdf")
+    assert url.startswith("https://s3.us-east-005.backblazeb2.com/bucket/file.pdf")
+    assert "us-east-005%2Fs3" in url
