@@ -1,10 +1,13 @@
 # Environments
 .env
 .env.*
+!.env.example
 
 # Python
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.ruff_cache/
 *$py.class
 venv/
 env/
@@ -27,7 +30,10 @@ terraform/.terraform/
 terraform/.terraform.lock.hcl
 terraform/terraform.tfstate
 terraform/terraform.tfstate.backup
-terraform/terraform.tfvars    # use terraform.tfvars.example as the template
+# (Comments need their own line in .gitignore — on the end of a pattern they disable it.)
+# Use terraform.tfvars.example as the template.
+terraform/*.tfvars
+
 # Local editor/tooling config
 .claude/
 

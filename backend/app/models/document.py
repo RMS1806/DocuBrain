@@ -19,6 +19,6 @@ class Document(Base):
     upload_date = Column(DateTime, default=datetime.utcnow)
     status = Column(String, default="pending")
     summary = Column(Text, nullable=True)
-    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    user_id = Column(Integer, ForeignKey("users.id"))  # indexed in __table_args__
 
     owner = relationship("User", back_populates="documents")

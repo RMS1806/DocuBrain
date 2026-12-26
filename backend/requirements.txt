@@ -1,46 +1,46 @@
 # ── DocuBrain Backend — Minimal Production Dependencies ──────────────────────
 # Purged from 186 → 17 direct packages after deep dependency audit.
+# Versions are pinned so a rebuild installs what was tested, not whatever is newest.
 # All transitive deps (grpcio, protobuf, etc.) are pulled in automatically.
 
 # ── Web Framework ─────────────────────────────────────────────────────────────
 fastapi==0.124.0
 uvicorn==0.38.0
-python-multipart                    # Required for FastAPI UploadFile
+python-multipart==0.0.32            # Required for FastAPI UploadFile
 
 # ── Database ──────────────────────────────────────────────────────────────────
-sqlalchemy                          # ORM (async + sync engines)
-asyncpg                             # Async Postgres driver (FastAPI)
-psycopg2-binary                     # Sync Postgres driver (Celery worker)
-alembic                             # Database schema migrations
+sqlalchemy==2.0.51                  # ORM (async + sync engines)
+asyncpg==0.31.0                     # Async Postgres driver (FastAPI)
+psycopg2-binary==2.9.12             # Sync Postgres driver (Celery worker)
+alembic==1.18.5                     # Database schema migrations
 
 # ── Caching & Task Queue ─────────────────────────────────────────────────────
-redis                               # App-level cache + Celery broker
-celery                              # Background task processing
+redis==8.0.1                        # App-level cache + Celery broker
+celery==5.6.3                       # Background task processing
 
 # ── Object Storage ────────────────────────────────────────────────────────────
-minio                               # S3-compatible client (MinIO / AWS S3)
+minio==7.2.20                       # S3-compatible client (MinIO / AWS S3)
 
 # ── AI / RAG Pipeline ────────────────────────────────────────────────────────
-google-generativeai                 # Gemini Embeddings + GenAI SDK
-langchain-google-genai              # LangChain ↔ Gemini chat integration
-pinecone                            # Vector database client
+google-genai==2.10.0          # Gemini SDK (embeddings + quiz generation)
+langchain-google-genai==4.2.6       # LangChain ↔ Gemini chat integration
+pinecone==9.1.0                     # Vector database client
 
 # ── PDF Processing ────────────────────────────────────────────────────────────
-pypdf                               # PDF text extraction (lightweight)
+pypdf==6.14.2                       # PDF text extraction (lightweight)
 
 # ── Auth & Security ──────────────────────────────────────────────────────────
 passlib==1.7.4                      # Password hashing
 bcrypt==4.0.1                       # bcrypt backend for passlib
-python-jose[cryptography]           # JWT encode/decode
-python-magic                        # MIME type detection (file upload security)
+python-jose[cryptography]==3.5.0    # JWT encode/decode
+python-magic==0.4.27                # MIME type detection (file upload security)
 
 # ── Validation ────────────────────────────────────────────────────────────────
-email-validator                     # Pydantic EmailStr support
-pydantic                            # Already a FastAPI dep, pinned for clarity
+email-validator==2.3.0              # Pydantic EmailStr support
+pydantic==2.13.4                    # Already a FastAPI dep, pinned for clarity
 
 # ── Observability ─────────────────────────────────────────────────────────────
-prometheus-client                   # Exposes /metrics in Prometheus text format
+prometheus-client==0.25.0           # Exposes /metrics in Prometheus text format
 
 # ── Async ─────────────────────────────────────────────────────────────────────
-anyio                               # Thread executor for sync SDKs
-python-dotenv                       # .env file loading
+anyio==4.14.1                       # Thread executor for sync SDKs

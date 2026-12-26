@@ -37,7 +37,7 @@ def _client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
-@router.post("/register", response_model=Token)
+@router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
 async def register(
     request: Request,
     user: UserCreate,
@@ -105,12 +105,28 @@ async def refresh(
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(request: Request, response: Response):
+async def logout(request: Request, response: Response, background_tasks: BackgroundTasks):
     """
     Revoke the refresh token immediately (deletes from Redis) and clear the cookie.
     The access token remains valid until its 15-min expiry — acceptable trade-off.
     """
     token = request.cookies.get(_REFRESH_COOKIE)
     if token:
-        await auth_service.logout(token)
-    response.delete_cookie(_REFRESH_COOKIE, path="/auth")
+        user_id = await auth_service.logout(token)
+        if user_id is not None:
+            background_tasks.add_task(
+                audit_service.log,
+                user_id=user_id,
+                action=audit_service.Action.AUTH_LOGOUT,
+                ip_address=_client_ip(request),
+            )
+    # Must repeat the attributes it was set with: browsers ignore a cross-site cookie
+    # change that isn't SameSite=None; Secure.
+    is_prod = settings.ENVIRONMENT == "production"
+    response.delete_cookie(
+        _REFRESH_COOKIE,
+        path="/auth",
+        httponly=True,
+        secure=is_prod,
+        samesite="none" if is_prod else "lax",
+    )

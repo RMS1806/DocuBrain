@@ -16,24 +16,22 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from app.config import settings
-from app.database import Base
+from app.database import SYNC_DATABASE_URL, Base
 
-# Import all models so their tables are registered in Base.metadata.
-# Without these imports, autogenerate won't see the tables.
-from app.models.user import User, ProfessionalLink
-from app.models.document import Document
-from app.models.chat import ChatSession, ChatMessage
+# Importing the package registers every model in Base.metadata. Without it, autogenerate
+# would see the tables as removed and generate DROP TABLEs.
+import app.models  # noqa: F401
 
 # ── Alembic config object ──────────────────────────────────────────────────────
 config = context.config
 
-# Use psycopg2 (sync) URL — strip +asyncpg if present
-db_url = settings.DATABASE_URL.replace("+asyncpg", "")
-config.set_main_option("sqlalchemy.url", db_url)
+# Sync (psycopg2) URL. SYNC_DATABASE_URL lets migrations go straight to Postgres while
+# the app goes through PgBouncer. Escape "%": configparser treats it as interpolation,
+# so a URL-encoded password would crash here.
+config.set_main_option("sqlalchemy.url", SYNC_DATABASE_URL.replace("%", "%%"))
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

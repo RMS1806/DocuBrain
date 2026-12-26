@@ -9,6 +9,7 @@ import io
 import logging
 
 from minio import Minio
+from minio.credentials import IamAwsProvider
 
 from app.config import settings
 
@@ -20,12 +21,17 @@ def get_s3_client() -> Minio:
     is_secure = not any(x in endpoint for x in ("localhost", "minio:9000", "http://"))
     endpoint = endpoint.replace("https://", "").replace("http://", "")
 
-    return Minio(
-        endpoint,
-        access_key=settings.AWS_ACCESS_KEY_ID,
-        secret_key=settings.AWS_SECRET_ACCESS_KEY,
-        secure=is_secure,
-    )
+    # On EC2 no keys are configured: the instance's IAM role supplies temporary ones.
+    # The MinIO SDK does not look there by itself — without this, requests go unsigned.
+    if settings.AWS_ACCESS_KEY_ID:
+        auth = {
+            "access_key": settings.AWS_ACCESS_KEY_ID,
+            "secret_key": settings.AWS_SECRET_ACCESS_KEY,
+        }
+    else:
+        auth = {"credentials": IamAwsProvider()}
+
+    return Minio(endpoint, secure=is_secure, **auth)
 
 
 def upload_bytes_to_s3(

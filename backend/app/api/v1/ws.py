@@ -17,18 +17,18 @@ Pattern:
 
 Redis channel format:  "doc:ready:{user_id}"
 Message payload:
-  {"type": "document.ready", "document_id": 5, "filename": "notes.pdf", "status": "completed"}
+  {"type": "document.ready", "document_id": 5, "filename": "notes.pdf", "status": "ready", "detail": null}
+  "document.failed" has the same shape, with the reason in "detail".
 """
 
 import asyncio
-import json
 import logging
 
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Query, WebSocket, status
 from jose import JWTError, jwt
 
 from app.config import settings
-from app.infrastructure.redis_client import get_redis
+from app.infrastructure.redis_client import get_pubsub_redis
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["websocket"])
@@ -55,9 +55,9 @@ async def websocket_notifications(
     logger.info("WebSocket opened for user_id=%d", user_id)
 
     # ── 2. Subscribe to this user's Redis pub/sub channel ────────────────────
-    # pubsub() pulls a dedicated connection from the pool — the shared
-    # get_redis() client remains usable for cache / rate-limit operations.
-    pubsub = get_redis().pubsub()
+    # A separate client: get_redis() has a 2 s read timeout, which would end every idle
+    # subscription after 2 seconds.
+    pubsub = get_pubsub_redis().pubsub()
     channel = f"doc:ready:{user_id}"
     await pubsub.subscribe(channel)
 
@@ -71,11 +71,8 @@ async def websocket_notifications(
                 await websocket.send_text(message["data"])
 
     async def watch_disconnect() -> None:
-        """Consume incoming frames; raises WebSocketDisconnect on client close."""
-        try:
-            while True:
-                await websocket.receive_bytes()
-        except WebSocketDisconnect:
+        """Consume incoming frames (text or binary) until the client closes."""
+        while (await websocket.receive())["type"] != "websocket.disconnect":
             pass
 
     forward_task = asyncio.create_task(forward_messages())
@@ -88,8 +85,14 @@ async def websocket_notifications(
             return_when=asyncio.FIRST_COMPLETED,
         )
     finally:
+        client_left = disconnect_task.done()
         forward_task.cancel()
         disconnect_task.cancel()
-        await pubsub.unsubscribe(channel)
-        await pubsub.aclose()
+        results = await asyncio.gather(forward_task, disconnect_task, return_exceptions=True)
+        for result in results:
+            if isinstance(result, Exception):
+                logger.warning("WebSocket for user_id=%d ended: %r", user_id, result)
+        await pubsub.aclose()  # also unsubscribes
+        if not client_left:
+            await websocket.close(code=status.WS_1011_INTERNAL_ERROR)
         logger.info("WebSocket closed for user_id=%d", user_id)

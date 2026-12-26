@@ -19,6 +19,6 @@ async def get_dashboard(
     Per-user analytics dashboard.
     Returns upload count, quiz count, chat message count,
     weekly score trend (last 8 weeks), and top 5 most-studied documents.
-    All metrics are computed in a single concurrent batch of SQL aggregate queries.
+    All metrics are SQL aggregates — no rows are loaded into Python.
     """
     return await analytics_service.get_dashboard(db, current_user)

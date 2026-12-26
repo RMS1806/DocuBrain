@@ -15,6 +15,7 @@ Usage:
   or as a parameter dependency on individual endpoints.
 """
 
+import logging
 import time
 
 from fastapi import Depends, HTTPException, status
@@ -23,6 +24,8 @@ from app.config import settings
 from app.core.dependencies import get_current_user
 from app.infrastructure.redis_client import get_redis
 from app.models import User
+
+logger = logging.getLogger(__name__)
 
 
 def rate_limit(limit: int, window_seconds: int):
@@ -46,11 +49,17 @@ def rate_limit(limit: int, window_seconds: int):
         key = f"rate:{window_seconds}:{current_user.id}:{bucket}"
         redis = get_redis()
 
-        count = await redis.incr(key)
-        if count == 1:
-            # First hit in this window — arm the TTL so the key self-destructs.
-            # 2× window guarantees the key outlives the window it was created in.
-            await redis.expire(key, window_seconds * 2)
+        try:
+            count = await redis.incr(key)
+            if count == 1:
+                # First hit in this window — arm the TTL so the key self-destructs.
+                # 2× window guarantees the key outlives the window it was created in.
+                await redis.expire(key, window_seconds * 2)
+        except Exception as exc:
+            # Fail open: losing the limiter is better than a Redis blip taking down
+            # every authenticated endpoint.
+            logger.warning("Rate limiter unavailable (allowing request): %s", exc)
+            return
 
         if count > limit:
             unit = "minute" if window_seconds == 60 else f"{window_seconds}s"

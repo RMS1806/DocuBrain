@@ -1,9 +1,9 @@
 import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FileText, CheckCircle2, Clock, Loader2, Trash2, Upload, AlertCircle } from 'lucide-react';
-import { API_BASE } from './api';
+import { apiJson } from './api';
 
-const getToken = () => localStorage.getItem('token');
+const MAX_BYTES = 20 * 1024 * 1024;
 
 const STATUS_CONFIG = {
   ready:      { label: 'Ready',      bg: 'bg-olive-50',       border: 'border-olive-300',      text: 'text-olive-800',      dot: 'bg-olive-500' },
@@ -22,7 +22,7 @@ const StatusBadge = ({ status }) => {
   );
 };
 
-export default function DocumentList({ documents, isLoading, onDelete, onUpload }) {
+export default function DocumentList({ documents, isLoading, loadError, onDelete, onUpload }) {
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting]   = useState(null);
   const [error, setError]         = useState('');
@@ -31,25 +31,18 @@ export default function DocumentList({ documents, isLoading, onDelete, onUpload 
 
   const uploadFile = async (file) => {
     if (!file) return;
-    if (file.type !== 'application/pdf') { setError('Only PDF files are accepted'); return; }
+    // Windows sometimes reports no type for a PDF, so go by the extension as well.
+    if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) { setError('Only PDF files are accepted'); return; }
+    if (file.size > MAX_BYTES) { setError('That file is over the 20 MB limit'); return; }
     setError('');
     setUploading(true);
     try {
       const body = new FormData();
       body.append('file', file);
-      const res = await fetch(`${API_BASE}/upload/`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${getToken()}` },
-        body,
-      });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        setError(d.detail ?? 'Upload failed');
-      } else {
-        onUpload?.();
-      }
-    } catch {
-      setError('Upload failed — check connection');
+      await apiJson('/upload/', { method: 'POST', body });
+      onUpload?.();
+    } catch (err) {
+      setError(err instanceof TypeError ? 'Upload failed — check connection' : err.message);
     } finally {
       setUploading(false);
     }
@@ -58,19 +51,19 @@ export default function DocumentList({ documents, isLoading, onDelete, onUpload 
   const handleDrop = (e) => {
     e.preventDefault();
     setDragOver(false);
-    uploadFile(e.dataTransfer.files?.[0]);
+    if (!uploading) uploadFile(e.dataTransfer.files?.[0]);
   };
 
-  const handleDelete = async (id) => {
-    setDeleting(id);
+  const handleDelete = async (doc) => {
+    if (!window.confirm(`Delete "${doc.filename}"? Its quizzes and scores are deleted too.`)) return;
+    setError('');
+    setDeleting(doc.id);
     try {
-      await fetch(`${API_BASE}/documents/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${getToken()}` },
-      });
+      await apiJson(`/documents/${doc.id}`, { method: 'DELETE' });
       onDelete?.();
-    } catch { /* ignore */ }
-    finally { setDeleting(null); }
+    } catch (err) {
+      setError(err instanceof TypeError ? 'Delete failed — check connection' : err.message);
+    } finally { setDeleting(null); }
   };
 
   return (
@@ -92,7 +85,8 @@ export default function DocumentList({ documents, isLoading, onDelete, onUpload 
             : 'glass border-terracotta-200/60 hover:border-terracotta-300'
         }`}>
         <input ref={inputRef} type="file" accept=".pdf" className="hidden"
-          onChange={e => uploadFile(e.target.files?.[0])} />
+          // Cleared so picking the same file again (after an error) still fires a change.
+          onChange={e => { uploadFile(e.target.files?.[0]); e.target.value = ''; }} />
         <div className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-all ${
           dragOver ? 'bg-terracotta-100' : 'bg-white/70'
         }`}>
@@ -107,9 +101,9 @@ export default function DocumentList({ documents, isLoading, onDelete, onUpload 
           </p>
           <p className="text-xs text-terracotta-500 mt-1 font-medium">PDF only · Max 20 MB</p>
         </div>
-        {error && (
-          <div className="flex items-center gap-2 text-red-700 text-xs bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-semibold">
-            <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {error}
+        {(error || loadError) && (
+          <div role="alert" className="flex items-center gap-2 text-red-700 text-xs bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-semibold">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {error || loadError}
           </div>
         )}
       </div>
@@ -152,12 +146,16 @@ export default function DocumentList({ documents, isLoading, onDelete, onUpload 
                       {doc.upload_date ? new Date(doc.upload_date).toLocaleDateString() : ''}
                     </span>
                   </div>
+                  {doc.status === 'failed' && doc.summary && (
+                    <p className="text-xs text-red-700 mt-1 font-medium">{doc.summary}</p>
+                  )}
                 </div>
                 {doc.status === 'ready' && <CheckCircle2 className="w-4 h-4 text-olive-600 shrink-0" />}
                 <button
-                  onClick={() => handleDelete(doc.id)}
+                  aria-label={`Delete ${doc.filename}`}
+                  onClick={() => handleDelete(doc)}
                   disabled={deleting === doc.id}
-                  className="p-1.5 rounded-lg text-terracotta-300 hover:text-red-600 hover:bg-red-50 transition-all opacity-0 group-hover:opacity-100 disabled:opacity-50">
+                  className="p-1.5 rounded-lg text-terracotta-300 hover:text-red-600 hover:bg-red-50 transition-all opacity-60 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-50">
                   {deleting === doc.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
                 </button>
               </motion.div>

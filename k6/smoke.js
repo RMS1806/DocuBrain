@@ -77,8 +77,8 @@ export default function ({ headers }) {
   });
 
   // ── 3. Analytics dashboard ─────────────────────────────────────────────────
-  // This exercises the read replica path (get_read_db) and asyncio.gather
-  // with 5 concurrent SQL queries — the most complex read endpoint.
+  // This exercises the read replica path (get_read_db) and
+  // 5 SQL aggregate queries — the most complex read endpoint.
   const analytics = http.get(`${BASE_URL}/analytics/dashboard`, { headers });
   check(analytics, {
     'analytics: status 200': (r) => r.status === 200,

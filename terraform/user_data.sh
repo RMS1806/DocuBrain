@@ -4,7 +4,7 @@
 #
 # This script runs ONCE as root when the EC2 instance first starts.
 # It is passed to the instance via the user_data field in main.tf.
-# Terraform substitutes ${variable} placeholders before sending it to AWS.
+# Terraform substitutes $${variable} placeholders before sending it to AWS.
 #
 # After this script completes, DocuBrain is fully running:
 #   Nginx (port 80) → FastAPI (port 8000 internal) → PgBouncer → Postgres
@@ -110,8 +110,7 @@ chmod 600 .env   # only root can read — contains secrets
 
 # ── 4. Clone the repository ───────────────────────────────────────────────────
 echo "=== Cloning DocuBrain repository ==="
-# Replace with your actual GitHub repo URL
-git clone https://github.com/YOUR_USERNAME/docubrain.git "$APP_DIR/repo" || {
+git clone https://github.com/RMS1806/DocuBrain.git "$APP_DIR/repo" || {
   echo "WARNING: git clone failed — you may need to set up deploy keys for a private repo"
   echo "Continuing with a placeholder — manually git clone later"
   mkdir -p "$APP_DIR/repo"
@@ -121,11 +120,9 @@ git clone https://github.com/YOUR_USERNAME/docubrain.git "$APP_DIR/repo" || {
 cp .env "$APP_DIR/repo/.env" 2>/dev/null || true
 
 
-# ── 5. Create a Docker network ────────────────────────────────────────────────
-# Services communicate over this named network.
-# The CI/CD deploy script references it when starting new containers.
-docker network create docubrain_network 2>/dev/null || true
-# "|| true" — ignore the error if the network already exists (e.g. on re-runs)
+# ── 5. Docker network ────────────────────────────────────────────────
+# docker-compose.yml creates "docubrain_network" and the CI/CD deploy script joins it.
+# Don't create it here: Compose refuses to use a network it didn't create itself.
 
 
 # ── 6. Start the stack ────────────────────────────────────────────────────────
@@ -158,5 +155,5 @@ systemctl restart docker
 
 
 echo "=== DocuBrain bootstrap complete at $(date) ==="
-echo "=== Server IP: $(curl -s http://169.254.169.254/latest/meta-data/public-ipv4) ==="
+echo "=== Server IP: $(curl -s -H "X-aws-ec2-metadata-token: $(curl -s -X PUT -H "X-aws-ec2-metadata-token-ttl-seconds: 60" http://169.254.169.254/latest/api/token)" http://169.254.169.254/latest/meta-data/public-ipv4) ==="
 echo "=== Next: SSH in and run: sudo docker ps ==="

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Mail, Lock, Loader2, Layers, ChevronRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { API_BASE } from './api';
+import { login, register } from './api';
 
 export default function Login() {
   const [mode, setMode]         = useState('login');
@@ -12,40 +12,16 @@ export default function Login() {
   const [loading, setLoading]   = useState(false);
   const navigate = useNavigate();
 
-  const extractError = (detail, fallback) => {
-    if (!detail) return fallback;
-    if (typeof detail === 'string') return detail;
-    if (Array.isArray(detail)) return detail.map(e => e.msg ?? String(e)).join(' · ');
-    return fallback;
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      if (mode === 'register') {
-        const res = await fetch(`${API_BASE}/auth/register`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) { setError(extractError(data.detail, 'Registration failed')); return; }
-        localStorage.setItem('token', data.access_token);
-        navigate('/dashboard');
-      } else {
-        const form = new FormData();
-        form.append('username', email);
-        form.append('password', password);
-        const res = await fetch(`${API_BASE}/auth/login`, { method: 'POST', body: form });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) { setError(extractError(data.detail, 'Invalid credentials')); return; }
-        localStorage.setItem('token', data.access_token);
-        navigate('/dashboard');
-      }
-    } catch {
-      setError('Connection failed. Is the server running?');
+      await (mode === 'register' ? register : login)(email, password);
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      // fetch() rejects with a TypeError only when the server can't be reached.
+      setError(err instanceof TypeError ? 'Connection failed. Is the server running?' : err.message);
     } finally {
       setLoading(false);
     }
@@ -77,7 +53,7 @@ export default function Login() {
           {/* Mode toggle */}
           <div className="flex bg-terracotta-50 rounded-xl p-1 mb-6 gap-1">
             {[['login','Sign In'], ['register','Register']].map(([m, label]) => (
-              <button key={m} onClick={() => { setMode(m); setError(''); }}
+              <button key={m} type="button" onClick={() => { setMode(m); setError(''); }}
                 className={`flex-1 py-2 rounded-lg text-sm font-bold transition-all ${
                   mode === m
                     ? 'bg-white text-terracotta-800 shadow-sm'
@@ -90,10 +66,10 @@ export default function Login() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-terracotta-800 uppercase tracking-wider mb-1.5">Email</label>
+              <label htmlFor="email" className="block text-xs font-bold text-terracotta-800 uppercase tracking-wider mb-1.5">Email</label>
               <div className="relative">
                 <Mail className="absolute left-3 top-2.5 w-4 h-4 text-terracotta-400" />
-                <input type="email" required value={email} onChange={e => setEmail(e.target.value)}
+                <input id="email" type="email" required value={email} onChange={e => setEmail(e.target.value)}
                   placeholder="you@example.com" autoComplete="email"
                   className="w-full bg-white/90 border border-terracotta-200 rounded-xl py-2.5 pl-10 pr-4 text-sm text-terracotta-950 placeholder:text-terracotta-300 font-medium
                     focus:outline-none focus:border-terracotta-500 focus:ring-2 focus:ring-terracotta-100 transition-all" />
@@ -101,10 +77,10 @@ export default function Login() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-terracotta-800 uppercase tracking-wider mb-1.5">Password</label>
+              <label htmlFor="password" className="block text-xs font-bold text-terracotta-800 uppercase tracking-wider mb-1.5">Password</label>
               <div className="relative">
                 <Lock className="absolute left-3 top-2.5 w-4 h-4 text-terracotta-400" />
-                <input type="password" required value={password} onChange={e => setPassword(e.target.value)}
+                <input id="password" type="password" required maxLength={128} minLength={mode === 'register' ? 8 : undefined} value={password} onChange={e => setPassword(e.target.value)}
                   placeholder="••••••••" autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   className="w-full bg-white/90 border border-terracotta-200 rounded-xl py-2.5 pl-10 pr-4 text-sm text-terracotta-950 placeholder:text-terracotta-300 font-medium
                     focus:outline-none focus:border-terracotta-500 focus:ring-2 focus:ring-terracotta-100 transition-all" />
