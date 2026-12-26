@@ -1,9 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { TrendingUp, Target, Award, BookOpen, Clock, CheckCircle2, XCircle, Loader2, RefreshCw } from 'lucide-react';
-import { API_BASE } from './api';
-
-const getToken = () => localStorage.getItem('token');
+import { apiJson } from './api';
 
 const ScoreRing = ({ pct, size = 80 }) => {
   const r = 30;
@@ -43,11 +41,9 @@ export default function Progress() {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`${API_BASE}/progress/stats`, { headers: { Authorization: `Bearer ${getToken()}` } });
-      if (!res.ok) throw new Error('Failed to load progress');
-      setData(await res.json());
+      setData(await apiJson('/progress/stats'));
     } catch (e) {
-      setError(e.message);
+      setError(e instanceof TypeError ? "Can't reach the server." : e.message);
     } finally {
       setLoading(false);
     }
@@ -78,13 +74,13 @@ export default function Progress() {
           <h2 className="text-xl font-black text-terracotta-950">Progress</h2>
           <p className="text-terracotta-700 text-sm mt-0.5 font-medium">Track your study performance over time</p>
         </div>
-        <button onClick={load} className="p-2 rounded-xl glass glass-hover text-terracotta-600 hover:text-terracotta-900 transition-all">
+        <button aria-label="Refresh" onClick={load} className="p-2 rounded-xl glass glass-hover text-terracotta-600 hover:text-terracotta-900 transition-all">
           <RefreshCw className="w-4 h-4" />
         </button>
       </div>
 
       {/* Score summary */}
-      <div className="glass rounded-2xl p-6 flex items-center gap-8">
+      <div className="glass rounded-2xl p-6 flex flex-wrap items-center gap-8">
         <div className="flex flex-col items-center gap-1">
           <ScoreRing pct={data?.average_score_pct} />
           <span className="text-xs text-terracotta-700 font-bold">Average</span>
@@ -93,7 +89,7 @@ export default function Progress() {
           <ScoreRing pct={data?.best_score_pct} />
           <span className="text-xs text-terracotta-700 font-bold">Best</span>
         </div>
-        <div className="flex-1 grid grid-cols-2 gap-3">
+        <div className="flex-1 min-w-[200px] grid grid-cols-2 gap-3">
           {[
             { label: 'Quizzes Taken',     value: data?.total_quizzes_attempted ?? 0 },
             { label: 'Docs Studied',       value: data?.documents_studied ?? 0 },
@@ -109,7 +105,7 @@ export default function Progress() {
       </div>
 
       {/* Stat cards */}
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {STAT_CARDS.map(({ key, label, icon: Icon, bg, ic, border, fmt }, i) => (
           <motion.div key={key} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
             transition={{ delay: i * 0.07 }}

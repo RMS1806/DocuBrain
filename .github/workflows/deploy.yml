@@ -1,4 +1,4 @@
-name: DocuBrain CI/CD
+name: Checks
 
 on:
   push:
@@ -29,7 +29,7 @@ jobs:
           cache: "pip"
 
       - name: Install Ruff
-        run: pip install ruff
+        run: pip install ruff==0.4.10   # same version as ci-cd.yml and requirements-dev.txt
 
       - name: Run Ruff linter
         working-directory: backend
@@ -46,10 +46,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Node 18
+      - name: Set up Node 22
         uses: actions/setup-node@v4
         with:
-          node-version: "18"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
@@ -91,8 +91,6 @@ jobs:
           context: ./frontend
           push: false
           tags: docubrain-frontend:${{ github.sha }}
-          build-args: |
-            NODE_ENV=production
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

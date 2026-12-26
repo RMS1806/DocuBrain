@@ -1,5 +1,3 @@
-version: '3.8'
-
 # Load environment variables from .env file
 # All secrets live in .env — do NOT hard-code credentials here.
 
@@ -13,7 +11,7 @@ services:
     container_name: docubrain_db
     restart: on-failure
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"   # this machine only — not the whole network
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -37,7 +35,7 @@ services:
     container_name: docubrain_redis
     restart: on-failure
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"   # Redis has no password: never expose it
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -53,11 +51,12 @@ services:
     container_name: docubrain_minio
     restart: on-failure
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     environment:
-      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID}
-      MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY}
+      # Defaults let the container start in production, where S3 is used and no keys are set.
+      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:-minio-unused}
+      MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:-minio-unused}
     command: server /data --console-address ":9001"
     volumes:
       - minio_data:/data
@@ -83,7 +82,7 @@ services:
     container_name: docubrain_pgbouncer
     restart: on-failure
     ports:
-      - "5433:5432"     # Exposed as 5433 locally so you can still reach Postgres directly on 5432
+      - "127.0.0.1:5433:5432"     # Exposed as 5433 locally so you can still reach Postgres directly on 5432
     depends_on:
       db:
         condition: service_healthy
@@ -127,9 +126,10 @@ services:
       # Uncomment for production TLS (after running certbot):
       # - /etc/letsencrypt:/etc/letsencrypt:ro
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "nginx -t && wget -qO- http://localhost/health || exit 1"]
+      test: ["CMD-SHELL", "nginx -t && wget -qO- http://127.0.0.1/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -139,6 +139,7 @@ services:
   # 1. THE BRAIN (API)
   # ─────────────────────────────────────────
   backend:
+    image: docubrain-backend
     build:
       context: ./backend
     container_name: docubrain_backend
@@ -147,6 +148,12 @@ services:
     # The backend is only reachable via Docker's internal network.
     volumes:
       - ./backend:/code
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     # Only start AFTER every dependency is actually healthy
     depends_on:
       pgbouncer:
@@ -165,12 +172,21 @@ services:
       SECRET_KEY: ${SECRET_KEY}
       ENVIRONMENT: ${ENVIRONMENT:-development}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      # The worker below handles PDFs; don't start a second one inside this container.
+      RUN_WORKER: "false"
+      # Trust X-Forwarded-For so audit logs record the visitor's IP, not Nginx's.
+      # Safe because Nginx is the only way in, and it overwrites the header.
+      FORWARDED_ALLOW_IPS: "*"
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       PINECONE_API_KEY: ${PINECONE_API_KEY}
       PINECONE_INDEX_NAME: ${PINECONE_INDEX_NAME}
-      S3_ENDPOINT: minio:9000
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      PINECONE_NAMESPACE: ${PINECONE_NAMESPACE:-}
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-}
+      # Unset = local MinIO. Set but empty = real AWS S3 (see terraform/user_data.sh).
+      S3_ENDPOINT: ${S3_ENDPOINT-minio:9000}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       AWS_REGION: ${AWS_REGION}
       S3_BUCKET_NAME: ${S3_BUCKET_NAME}
 
@@ -178,19 +194,18 @@ services:
   # 2. THE MUSCLE (Async Worker)
   # ─────────────────────────────────────────
   worker:
-    build:
-      context: ./backend
+    # Same image as the backend, built once above. With its own build, rebuilding only the
+    # backend left the worker running old packages.
+    image: docubrain-backend
+    pull_policy: never
     container_name: docubrain_worker
     restart: on-failure
-    command: celery -A app.docubrain_tasks worker --loglevel=info --concurrency=2
+    command: celery -A app.workers.document_worker:celery_app worker --loglevel=info --concurrency=2
     volumes:
       - ./backend:/code
+    # The backend runs the migrations, so its health also means the tables exist.
     depends_on:
-      pgbouncer:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      minio:
+      backend:
         condition: service_healthy
 
     environment:
@@ -203,9 +218,12 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       PINECONE_API_KEY: ${PINECONE_API_KEY}
       PINECONE_INDEX_NAME: ${PINECONE_INDEX_NAME}
-      S3_ENDPOINT: minio:9000
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      PINECONE_NAMESPACE: ${PINECONE_NAMESPACE:-}
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-}
+      # Unset = local MinIO. Set but empty = real AWS S3 (see terraform/user_data.sh).
+      S3_ENDPOINT: ${S3_ENDPOINT-minio:9000}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       AWS_REGION: ${AWS_REGION}
       S3_BUCKET_NAME: ${S3_BUCKET_NAME}
 
@@ -215,18 +233,27 @@ services:
   frontend:
     build:
       context: ./frontend
+      target: dev              # Vite dev server with hot reload; the default target is the
+                               # production Nginx image, which listens on 80, not 5173
     container_name: docubrain_frontend
     restart: on-failure
     ports:
       - "5173:5173"
     volumes:
-      - ./frontend:/app
-      - /app/node_modules
+      # Source only. Mounting the whole folder would hide the container's Linux
+      # node_modules behind the host's Windows ones.
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     environment:
-      WATCHPACK_POLLING: "true"
+      VITE_USE_POLLING: "true"         # file events don't cross the Windows → Linux mount
       VITE_API_URL: http://localhost   # Traffic goes through Nginx on port 80
+
+networks:
+  default:
+    name: docubrain_network   # fixed name: the CI/CD deploy script joins it
 
 # ─────────────────────────────────────────
 # PERSISTENT STORAGE VOLUMES

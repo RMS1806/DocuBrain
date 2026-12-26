@@ -1,19 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Send, Bot, User, Sparkles, FileText, Plus, MessageSquare, Trash2, Loader2 } from 'lucide-react';
-import { API_BASE } from './api';
-
-const getToken = () => localStorage.getItem('token');
-
-const apiFetch = async (path, options = {}) => {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}`, ...(options.headers ?? {}) },
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.detail ?? `Request failed (${res.status})`);
-  return body;
-};
+import Markdown from 'react-markdown';
+import { apiJson, authFetch, errorMessage } from './api';
 
 const StreamCursor = () => (
   <motion.span className="inline-block w-[2px] h-[1em] bg-terracotta-500 align-middle ml-0.5"
@@ -43,12 +32,12 @@ const MessageBubble = ({ msg, isStreaming }) => {
         {isUser ? <User className="w-3.5 h-3.5" /> : <Bot className="w-3.5 h-3.5" />}
       </div>
       <div className={`flex flex-col max-w-[78%] gap-1.5 ${isUser ? 'items-end' : 'items-start'}`}>
-        <div className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap font-medium ${
+        <div className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed font-medium max-w-full ${
           isUser
-            ? 'bg-terracotta-600 text-white shadow-md shadow-terracotta-200'
-            : 'glass text-terracotta-950'
+            ? 'bg-terracotta-600 text-white shadow-md shadow-terracotta-200 whitespace-pre-wrap break-words'
+            : `glass ${msg.isError ? 'text-red-700' : 'text-terracotta-950'}`
         }`}>
-          {msg.content}
+          {isUser || msg.isError ? msg.content : <div className="markdown"><Markdown>{msg.content}</Markdown></div>}
           {isStreaming && !isUser && <StreamCursor />}
         </div>
         {msg.sources?.length > 0 && (
@@ -76,35 +65,38 @@ const SessionRow = ({ session, isActive, onClick, onDelete }) => (
     <MessageSquare className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-terracotta-500' : 'text-terracotta-400'}`} />
     <span className="text-xs truncate flex-1 font-semibold">{session.title ?? `Session #${session.id}`}</span>
     {isActive && (
-      <button onClick={e => { e.stopPropagation(); onDelete(); }}
-        className="opacity-0 group-hover:opacity-100 p-1 hover:text-red-600 text-terracotta-400 transition-all rounded-lg hover:bg-red-50">
+      <button aria-label="Delete chat" onClick={e => { e.stopPropagation(); onDelete(); }}
+        className="opacity-60 group-hover:opacity-100 focus-visible:opacity-100 p-1 hover:text-red-600 text-terracotta-400 transition-all rounded-lg hover:bg-red-50">
         <Trash2 className="w-3 h-3" />
       </button>
     )}
   </motion.div>
 );
 
-function parseSSEChunk(raw) {
-  const events = [];
-  for (const part of raw.split('\n\n')) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
-    if (data === '[DONE]')                events.push({ type: 'done' });
-    else if (data.startsWith('[SOURCES]')) {
-      try { events.push({ type: 'sources', value: JSON.parse(data.slice(9)) }); }
-      catch { events.push({ type: 'sources', value: [] }); }
-    } else if (data.startsWith('[ERROR]')) {
-      events.push({ type: 'error', value: data.slice(7) });
-    } else {
-      events.push({ type: 'token', value: data.replace(/\\n/g, '\n') });
+/** Yields each JSON event of a Server-Sent Events response as it arrives. */
+async function* readEvents(res) {
+  const reader  = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop();  // the last piece may be incomplete
+      for (const part of parts) {
+        if (part.startsWith('data: ')) yield JSON.parse(part.slice(6));
+      }
     }
+  } finally {
+    reader.cancel().catch(() => {});
   }
-  return events;
 }
 
+const describe = (err) => err instanceof TypeError ? "Can't reach the server." : err.message;
+
 export default function ChatInterface() {
-  const targetUserId = null;
   const [sessions, setSessions]               = useState([]);
   const [activeSessionId, setActiveSessionId] = useState(null);
   const [messages, setMessages]               = useState([]);
@@ -112,46 +104,65 @@ export default function ChatInterface() {
   const [isTyping, setIsTyping]               = useState(false);
   const [streamingMsgId, setStreamingMsgId]   = useState(null);
   const [loadingSession, setLoadingSession]   = useState(false);
+  const [error, setError]                     = useState('');
   const messagesEndRef = useRef(null);
   const inputRef       = useRef(null);
   const abortRef       = useRef(null);
+  const wantedRef      = useRef(null);  // the chat the user is looking at, readable from async code
 
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, isTyping]);
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const fetchSessions = useCallback(async () => {
-    try { setSessions(await apiFetch('/chat/sessions')); } catch { /* ignore */ }
+    try { setSessions(await apiJson('/chat/sessions')); } catch (err) { setError(describe(err)); }
   }, []);
   useEffect(() => { fetchSessions(); }, [fetchSessions]);
 
   const openSession = useCallback(async (id) => {
     abortRef.current?.abort();
+    wantedRef.current = id;
     setLoadingSession(true);
     setActiveSessionId(id);
-    setStreamingMsgId(null);
-    try { setMessages(await apiFetch(`/chat/sessions/${id}`)); }
-    catch { /* ignore */ }
-    finally { setLoadingSession(false); setTimeout(() => inputRef.current?.focus(), 100); }
+    setMessages([]);
+    setError('');
+    try {
+      const loaded = await apiJson(`/chat/sessions/${id}`);
+      // Ignore a slow reply for a chat the user has already clicked away from.
+      if (wantedRef.current === id) setMessages(loaded);
+    } catch (err) {
+      if (wantedRef.current === id) setError(describe(err));
+    } finally {
+      if (wantedRef.current === id) {
+        setLoadingSession(false);
+        setTimeout(() => inputRef.current?.focus(), 100);
+      }
+    }
   }, []);
 
   const createSession = useCallback(async () => {
+    setError('');
     try {
-      const s = await apiFetch('/chat/sessions', { method: 'POST' });
+      const s = await apiJson('/chat/sessions', { method: 'POST' });
+      abortRef.current?.abort();
+      wantedRef.current = s.id;
       setSessions(p => [s, ...p]);
       setMessages([]);
+      setLoadingSession(false);
       setActiveSessionId(s.id);
-      setStreamingMsgId(null);
       setTimeout(() => inputRef.current?.focus(), 100);
-    } catch { /* ignore */ }
+    } catch (err) { setError(describe(err)); }
   }, []);
 
   const deleteSession = useCallback(async (id) => {
+    if (!window.confirm('Delete this chat?')) return;
+    if (wantedRef.current === id) abortRef.current?.abort();
+    setError('');
     try {
-      await apiFetch(`/chat/sessions/${id}`, { method: 'DELETE' });
+      await apiJson(`/chat/sessions/${id}`, { method: 'DELETE' });
       setSessions(p => p.filter(s => s.id !== id));
-      if (activeSessionId === id) { setActiveSessionId(null); setMessages([]); setStreamingMsgId(null); }
-    } catch { /* ignore */ }
-  }, [activeSessionId]);
+      if (wantedRef.current === id) { wantedRef.current = null; setActiveSessionId(null); setMessages([]); }
+    } catch (err) { setError(describe(err)); }
+  }, []);
 
   const handleSend = async (e) => {
     e.preventDefault();
@@ -168,53 +179,38 @@ export default function ChatInterface() {
 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    const sessionId = activeSessionId;
+    const patchAnswer = (change) =>
+      setMessages(p => p.map(m => m.id === asstMsgId ? { ...m, ...change(m) } : m));
 
     try {
-      const res = await fetch(`${API_BASE}/chat/sessions/${activeSessionId}/stream`, {
+      const res = await authFetch(`/chat/sessions/${sessionId}/stream`, {
         method: 'POST', signal: ctrl.signal,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}`, Accept: 'text/event-stream' },
-        body: JSON.stringify({ content: userContent, target_user_id: targetUserId ?? null }),
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify({ content: userContent }),
       });
-      if (!res.ok) {
-        const body = await res.text();
-        try { throw new Error(JSON.parse(body).detail || `Stream failed (${res.status})`); }
-        catch { throw new Error(`Stream failed (${res.status})`); }
-      }
+      if (!res.ok) throw new Error(errorMessage(await res.json().catch(() => ({})), `Request failed (${res.status})`));
 
-      const reader  = res.body.getReader();
-      const decoder = new TextDecoder('utf-8');
-      let leftover  = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const text = leftover + decoder.decode(value, { stream: true });
-        const lastDelim = text.lastIndexOf('\n\n');
-        if (lastDelim === -1) { leftover = text; continue; }
-        const complete = text.slice(0, lastDelim + 2);
-        leftover = text.slice(lastDelim + 2);
-        let isDone = false;
-        for (const ev of parseSSEChunk(complete)) {
-          if (ev.type === 'done') { isDone = true; break; }
-          if (ev.type === 'sources') {
-            setMessages(p => p.map(m => m.id === asstMsgId ? { ...m, sources: ev.value } : m));
-          } else if (ev.type === 'token') {
-            setMessages(p => p.map(m => m.id === asstMsgId ? { ...m, content: m.content + ev.value } : m));
-          } else if (ev.type === 'error') {
-            setMessages(p => p.map(m => m.id === asstMsgId ? { ...m, content: `Error: ${ev.value}` } : m));
-            isDone = true; break;
-          }
-        }
-        if (isDone) { reader.cancel(); break; }
+      // The server names a chat after its first question.
+      setSessions(p => p.map(s => s.id === sessionId && s.title === 'New Chat' ? { ...s, title: userContent.slice(0, 60).trim() } : s));
+
+      let finished = false;
+      for await (const ev of readEvents(res)) {
+        if (ev.type === 'token')        patchAnswer(m => ({ content: m.content + ev.value }));
+        else if (ev.type === 'sources') patchAnswer(() => ({ sources: ev.value }));
+        else if (ev.type === 'error')   throw new Error(ev.value);
+        else if (ev.type === 'done')  { finished = true; break; }
       }
-      setSessions(p => p.map(s => s.id === activeSessionId ? { ...s, title: userContent.slice(0, 60) } : s));
+      if (!finished) throw new Error('The connection was lost before the answer was complete.');
     } catch (err) {
-      if (err.name !== 'AbortError') {
-        setMessages(p => p.map(m => m.id === asstMsgId ? { ...m, content: `Error: ${err.message}` } : m));
-      }
+      if (err.name !== 'AbortError') patchAnswer(() => ({ content: describe(err), isError: true }));
     } finally {
-      setStreamingMsgId(null);
-      setIsTyping(false);
-      requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+      // A newer question may already own these flags if this one was aborted.
+      if (abortRef.current === ctrl) {
+        setStreamingMsgId(null);
+        setIsTyping(false);
+        requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+      }
     }
   };
 
@@ -227,7 +223,7 @@ export default function ChatInterface() {
         <p className="text-terracotta-700 text-sm mt-0.5 font-medium">AI answers with citations from your documents</p>
       </div>
 
-      <div className="flex h-[620px] rounded-2xl overflow-hidden"
+      <div className="flex flex-col md:flex-row h-[calc(100dvh-10rem)] min-h-[420px] md:h-[620px] rounded-2xl overflow-hidden"
         style={{
           background: 'rgba(255,252,248,0.40)',
           backdropFilter: 'blur(24px)',
@@ -237,7 +233,7 @@ export default function ChatInterface() {
         }}>
 
         {/* Session sidebar */}
-        <div className="w-56 shrink-0 flex flex-col"
+        <div className="w-full max-h-36 md:max-h-none md:w-56 shrink-0 flex flex-col"
           style={{ background: 'rgba(253,245,242,0.72)', borderRight: '1px solid rgba(255,248,240,0.85)' }}>
           <div className="p-3" style={{ borderBottom: '1px solid rgba(255,248,240,0.85)' }}>
             <button onClick={createSession}
@@ -256,17 +252,10 @@ export default function ChatInterface() {
                 </AnimatePresence>
             }
           </div>
-          {targetUserId && (
-            <div className="p-2" style={{ borderTop: '1px solid rgba(255,248,240,0.85)' }}>
-              <span className="flex items-center justify-center text-[10px] font-bold bg-terracotta-50 text-terracotta-800 border border-terracotta-200 px-2 py-1 rounded-lg">
-                CLIENT #{targetUserId}
-              </span>
-            </div>
-          )}
         </div>
 
         {/* Main area */}
-        <div className="flex-1 flex flex-col" style={{ background: 'rgba(255,252,248,0.50)' }}>
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col" style={{ background: 'rgba(255,252,248,0.50)' }}>
           <div className="px-4 py-3 flex items-center gap-2.5" style={{ borderBottom: '1px solid rgba(255,248,240,0.85)' }}>
             <div className={`w-2 h-2 rounded-full transition-all ${
               streamingMsgId ? 'bg-terracotta-500 animate-pulse' : activeSessionId ? 'bg-olive-500' : 'bg-terracotta-200'
@@ -304,7 +293,7 @@ export default function ChatInterface() {
                       </div>
                     )}
                     <AnimatePresence initial={false}>
-                      {messages.map((msg, i) => (
+                      {messages.filter(m => m.content || m.role === 'user').map((msg, i) => (
                         <MessageBubble key={msg.id ?? i} msg={msg} isStreaming={streamingMsgId === msg.id} />
                       ))}
                     </AnimatePresence>
@@ -323,15 +312,16 @@ export default function ChatInterface() {
           )}
 
           <div className="p-3" style={{ borderTop: '1px solid rgba(255,248,240,0.85)' }}>
+            {error && <p role="alert" className="mb-2 text-red-700 text-xs bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-semibold">{error}</p>}
             <form onSubmit={handleSend}>
               <div className="flex items-center gap-2">
-                <input ref={inputRef} type="text" value={input} onChange={e => setInput(e.target.value)}
+                <input ref={inputRef} type="text" maxLength={4000} aria-label="Message" value={input} onChange={e => setInput(e.target.value)}
                   placeholder={!activeSessionId ? 'Create a session first…' : isTyping ? 'Generating…' : 'Ask about your documents…'}
                   disabled={!activeSessionId || isTyping}
                   className="flex-1 bg-white/80 border border-terracotta-200 rounded-xl py-2.5 px-4 text-sm text-terracotta-950 placeholder:text-terracotta-400 font-medium
                     focus:outline-none focus:border-terracotta-500 focus:ring-2 focus:ring-terracotta-100
                     disabled:opacity-40 disabled:cursor-not-allowed transition-all" />
-                <button type="submit" disabled={!input.trim() || !activeSessionId || isTyping}
+                <button type="submit" aria-label="Send" disabled={!input.trim() || !activeSessionId || isTyping}
                   className="p-2.5 bg-terracotta-600 hover:bg-terracotta-700 disabled:bg-terracotta-200 text-white rounded-xl
                     transition-all shadow-md shadow-terracotta-200 disabled:shadow-none disabled:cursor-not-allowed">
                   {isTyping ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}

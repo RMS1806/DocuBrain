@@ -1,5 +1,5 @@
 import magic
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 
@@ -16,7 +16,7 @@ MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 MB
 MAX_FILENAME_LENGTH = 255
 
 
-@router.post("/upload/")
+@router.post("/upload/", response_model=DocumentResponse, status_code=201)
 async def upload_document(
     request: Request,
     background_tasks: BackgroundTasks,
@@ -27,6 +27,9 @@ async def upload_document(
 ):
     if not file.filename or len(file.filename) > MAX_FILENAME_LENGTH:
         raise HTTPException(status_code=400, detail="Invalid or missing filename (max 255 chars)")
+
+    if file.size is not None and file.size > MAX_FILE_SIZE:
+        raise HTTPException(status_code=413, detail="File exceeds the 20 MB limit")
 
     content = await file.read()
 
@@ -40,24 +43,25 @@ async def upload_document(
     if real_type != "application/pdf":
         raise HTTPException(
             status_code=400,
-            detail=f"Security Alert: File appears to be '{real_type}', not a PDF.",
+            detail=f"This file isn't a PDF (it looks like {real_type}).",
         )
 
-    result = await document_service.upload_document(db, file.filename, content, current_user)
+    doc = await document_service.upload_document(db, file.filename, content, current_user)
     background_tasks.add_task(
         audit_service.log,
         user_id=current_user.id,
         action=audit_service.Action.DOCUMENT_UPLOAD,
+        resource_id=doc.id,
         metadata={"filename": file.filename, "size_bytes": len(content)},
         ip_address=request.client.host if request.client else None,
     )
-    return result
+    return doc
 
 
 @router.get("/documents/", response_model=List[DocumentResponse])
 async def list_documents(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):

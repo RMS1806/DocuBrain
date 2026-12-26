@@ -1,15 +1,15 @@
-from datetime import datetime
-from typing import List, Optional
-from pydantic import BaseModel, Field
+from typing import List
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.common import UTCDateTime
 
 
 class ChatSessionResponse(BaseModel):
     id: int
     title: str
-    created_at: datetime
+    created_at: UTCDateTime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ChatMessageResponse(BaseModel):
@@ -17,10 +17,10 @@ class ChatMessageResponse(BaseModel):
     session_id: int
     role: str
     content: str
-    created_at: datetime
+    sources: List[str] | None = None
+    created_at: UTCDateTime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class SendMessageRequest(BaseModel):

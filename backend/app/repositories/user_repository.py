@@ -1,11 +1,16 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import User
 
 
 async def get_by_email(db: AsyncSession, email: str) -> User | None:
-    result = await db.execute(select(User).where(User.email == email))
+    """Case-insensitive. An exact match wins if old rows differ only by case."""
+    result = await db.execute(
+        select(User)
+        .where(func.lower(User.email) == email.lower())
+        .order_by((User.email == email).desc(), User.id)
+    )
     return result.scalars().first()
 
 

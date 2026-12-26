@@ -1,0 +1,5 @@
+# The host's node_modules hold Windows binaries that don't run in the Linux image.
+node_modules/
+dist/
+.env*
+.claude/

@@ -44,15 +44,15 @@ async def get_messages(
     result = await db.execute(
         select(ChatMessage)
         .where(ChatMessage.session_id == session_id)
-        .order_by(ChatMessage.created_at)
+        .order_by(ChatMessage.created_at, ChatMessage.id)
     )
     return list(result.scalars().all())
 
 
 async def add_message(
-    db: AsyncSession, session_id: int, role: str, content: str
+    db: AsyncSession, session_id: int, role: str, content: str, sources: list[str] | None = None
 ) -> ChatMessage:
-    msg = ChatMessage(session_id=session_id, role=role, content=content)
+    msg = ChatMessage(session_id=session_id, role=role, content=content, sources=sources)
     db.add(msg)
     await db.flush()
     return msg

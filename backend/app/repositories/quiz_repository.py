@@ -71,13 +71,12 @@ async def create_attempt(
     return attempt
 
 
-async def list_attempts(db: AsyncSession, user_id: int, limit: int = 20) -> list[QuizAttempt]:
-    """Load attempts with their parent quiz (for document_id and quiz_type)."""
+async def list_attempts(db: AsyncSession, user_id: int) -> list[QuizAttempt]:
+    """All attempts, newest first, with their parent quiz (for document_id and quiz_type)."""
     result = await db.execute(
         select(QuizAttempt)
         .where(QuizAttempt.user_id == user_id)
         .options(selectinload(QuizAttempt.quiz))
         .order_by(QuizAttempt.completed_at.desc())
-        .limit(limit)
     )
     return list(result.scalars().all())

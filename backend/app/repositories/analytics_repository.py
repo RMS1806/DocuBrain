@@ -1,6 +1,6 @@
 """
 All queries use SQL aggregates pushed to Postgres — no row-fetching in Python.
-asyncio.gather() in the service layer fires all five concurrently.
+The service layer awaits them one by one: an AsyncSession is a single connection.
 """
 
 from datetime import datetime, timedelta

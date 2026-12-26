@@ -16,6 +16,10 @@ from contextvars import ContextVar
 correlation_id: ContextVar[str] = ContextVar("correlation_id", default="-")
 
 
+# Attributes every LogRecord has. Anything else was passed via `extra=`.
+_STANDARD_ATTRS = set(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}
+
+
 class JSONFormatter(logging.Formatter):
     """Emit every log record as a single-line JSON object."""
 
@@ -27,9 +31,12 @@ class JSONFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
         }
+        for key, value in vars(record).items():
+            if key not in _STANDARD_ATTRS and key not in payload:
+                payload[key] = value
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
-        return json.dumps(payload)
+        return json.dumps(payload, default=str)
 
 
 def configure_logging() -> None:
