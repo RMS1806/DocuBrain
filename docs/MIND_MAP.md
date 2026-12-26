@@ -16,6 +16,7 @@ mindmap
       Quizzes.jsx - quizzes and flashcards
       Analytics.jsx
       Progress.jsx
+      AiOps.jsx - admins only
       api.js - session and every request
     API - backend/app/api/v1
       auth - register, login, refresh, logout
@@ -24,17 +25,24 @@ mindmap
       quiz - generate, open, attempt
       analytics and progress - stats
       ws - live notifications
+      ops - AI health and incidents, admins only
     Logic - backend/app/services
       document_service
-      rag_service - find passages, ask Gemini
+      rag_service - passages in, answer out
+      retrieval_service - Pinecone, keyword standby
+      llm_router - main model, then backup
+      telemetry - time, tokens, cost per AI call
+      aiops_service - find incidents, reroute, explain
       chat_service
       quiz_service
       auth_service
       audit_service - who did what
     Background - backend/app/workers
       document_worker - PDF to text to vectors
+      ops_tasks - AI health checks, old-document copy
     Safety - backend/app/core
       circuit_breaker - stop calling a dead service
+      rbac - who may do what
       rate_limiter - production only
       middleware - errors, metrics, request ids
     Storage
@@ -50,6 +58,7 @@ mindmap
       terraform - AWS server
       .github/workflows - automatic checks
       k6 and scripts - load tests
+      backend/evals - search quality tests
 ```
 
 ## What happens when you upload a PDF
@@ -101,3 +110,24 @@ App: http://localhost:5173 · API docs: http://localhost/docs · Files: http://l
 
 After changing `backend/requirements.txt` or `frontend/package.json`, add `--build`.
 After changing backend Python code: `docker compose restart backend worker`.
+
+## What happens when the AI misbehaves
+
+```mermaid
+flowchart LR
+    Q[Question or quiz] --> S{Pinecone and<br/>embeddings OK?}
+    S -- yes --> P[Semantic search]
+    S -- "no, or over 8 s" --> K[Postgres keyword search]
+    P --> M{Main model OK?}
+    K --> M
+    M -- yes --> A[Answer]
+    M -- "no, or silent for 15 s" --> B[Backup model] --> A
+    A --> T[(Trace: time, tokens,<br/>cost, outcome - no text)]
+    T -- "at most once a minute" --> D[Detector in the worker]
+    D -- problem --> I[Incident on the AI Ops screen]
+    D -- "main model bad" --> R[Backup goes first for 10 min]
+    I --> E[AI writes the likely cause]
+    D -- "back to normal" --> C[Incident closed]
+```
+
+To see the AI Ops screen, put your account's email in `ADMIN_EMAILS` and restart the backend.

@@ -188,7 +188,7 @@ def events(body: str) -> list[dict]:
 async def test_chat_streams_exact_text_and_remembers_sources(client, auth_headers, monkeypatch):
     seen_history = []
 
-    async def fake_rag(query, history, user_id):
+    async def fake_rag(query, history, user_id, trace):
         seen_history.append(history)
         for token in ["Use ", "\\nabla", " here:\n\n", "  - done "]:
             yield {"type": "token", "value": token}

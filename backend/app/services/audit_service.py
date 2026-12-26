@@ -39,6 +39,7 @@ class Action:
     CHAT_QUERY           = "chat.query"
     CHAT_SESSION_CREATE  = "chat.session.create"
     CHAT_SESSION_DELETE  = "chat.session.delete"
+    INCIDENT_RESOLVE     = "aiops.incident.resolve"
 
 
 async def log(

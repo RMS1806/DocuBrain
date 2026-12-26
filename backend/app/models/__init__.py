@@ -4,5 +4,6 @@ from app.models.document import Document
 from app.models.chat import ChatSession, ChatMessage
 from app.models.audit_log import AuditLog
 from app.models.quiz import Quiz, QuizItem, QuizAttempt
+from app.models.ai_ops import AIIncident, DocumentChunk, LLMTrace
 
-__all__ = ["User", "ProfessionalLink", "Document", "ChatSession", "ChatMessage", "AuditLog", "Quiz", "QuizItem", "QuizAttempt"]
+__all__ = ["User", "ProfessionalLink", "Document", "ChatSession", "ChatMessage", "AuditLog", "Quiz", "QuizItem", "QuizAttempt", "AIIncident", "DocumentChunk", "LLMTrace"]
