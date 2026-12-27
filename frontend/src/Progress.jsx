@@ -1,170 +1,54 @@
-import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { TrendingUp, Target, Award, BookOpen, Clock, CheckCircle2, XCircle, Loader2, RefreshCw } from 'lucide-react';
-import { apiJson } from './api';
+import { bookTitle, plural, shortDate, useRemote } from './lib';
+import { Count, PageHead, Problem, Refresh } from './ui';
+import { Swatch } from './Notebook';
 
-const ScoreRing = ({ pct, size = 80 }) => {
-  const r = 30;
-  const circ = 2 * Math.PI * r;
-  const dash = ((pct ?? 0) / 100) * circ;
-  const color = (pct ?? 0) >= 70 ? '#5f6728' : (pct ?? 0) >= 50 ? '#a6750c' : '#963a2c';
+const pct = (v) => `${Math.round(v)}%`;
+const Mark = ({ children }) => <span className="whitespace-nowrap text-tone-deep">{children}</span>;
+
+/** One drop for every question: full for right, empty for wrong. */
+const Drops = ({ score, total }) => (
+  <span aria-hidden="true" className="flex flex-wrap gap-1.5">
+    {Array.from({ length: total }, (_, i) => (
+      <i key={i} style={{ animationDelay: `${Math.min(i * 22, 300)}ms` }} className={`land h-3.5 w-3.5 rounded-full ${i < score ? 'bg-tone-deep' : 'shadow-[inset_0_0_0_1.5px_#9aa1c4]'}`} />
+    ))}
+  </span>
+);
+
+const Attempt = ({ a, name }) => {
+  const review = a.quiz_type === 'flashcard' || a.score == null;
   return (
-    <svg width={size} height={size} viewBox="0 0 80 80">
-      <circle cx="40" cy="40" r={r} fill="none" stroke="rgba(255,248,240,0.7)" strokeWidth="7" />
-      <motion.circle cx="40" cy="40" r={r} fill="none" stroke={color} strokeWidth="7"
-        strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={circ - dash}
-        transform="rotate(-90 40 40)"
-        initial={{ strokeDashoffset: circ }}
-        animate={{ strokeDashoffset: circ - dash }}
-        transition={{ duration: 1, ease: 'easeOut' }}
-      />
-      <text x="40" y="44" textAnchor="middle" fontSize="14" fontWeight="800" fill={color}>
-        {pct != null ? `${Math.round(pct)}%` : '—'}
-      </text>
-    </svg>
+    <li className="grid grid-cols-[auto_1fr_auto] items-center gap-x-5 gap-y-3 py-5 md:grid-cols-[auto_minmax(0,1.1fr)_minmax(0,1fr)_5.5rem]">
+      <Swatch name={name} className="h-12 w-9" />
+      <div className="min-w-0">
+        <p className="truncate font-display text-lg font-semibold">{bookTitle(name)}</p>
+        <p className="text-ink-soft">{review ? 'Flashcard review' : 'Quiz'}, {shortDate(a.completed_at)}</p>
+      </div>
+      <div className="col-span-3 row-start-2 md:col-span-1 md:col-start-3 md:row-start-1">{!review && <Drops score={a.score} total={a.total} />}</div>
+      {review
+        ? <p className="col-start-3 row-start-1 text-right text-ink-soft md:col-start-4">Reviewed</p>
+        : <p className="col-start-3 row-start-1 text-right md:col-start-4"><strong className="font-display text-xl">{pct(a.score_pct ?? 0)}</strong><span className="block text-sm tabular-nums text-ink-soft">{a.score} of {a.total}</span></p>}
+    </li>
   );
 };
 
-const STAT_CARDS = [
-  { key: 'total_quizzes_attempted', label: 'Quizzes Taken', icon: TrendingUp, bg: 'bg-terracotta-50', ic: 'text-terracotta-600', border: 'border-terracotta-200', fmt: v => v ?? 0 },
-  { key: 'documents_studied',       label: 'Docs Studied',  icon: BookOpen,   bg: 'bg-olive-50',      ic: 'text-olive-700',      border: 'border-olive-200',      fmt: v => v ?? 0 },
-  { key: 'average_score_pct',       label: 'Avg Score',     icon: Target,     bg: 'bg-mustard-50',    ic: 'text-mustard-700',    border: 'border-mustard-200',    fmt: v => v != null ? `${Math.round(v)}%` : '—' },
-  { key: 'best_score_pct',          label: 'Best Score',    icon: Award,      bg: 'bg-terracotta-50', ic: 'text-terracotta-700', border: 'border-terracotta-200', fmt: v => v != null ? `${Math.round(v)}%` : '—' },
-];
-
-export default function Progress() {
-  const [data, setData]       = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState('');
-
-  const load = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      setData(await apiJson('/progress/stats'));
-    } catch (e) {
-      setError(e instanceof TypeError ? "Can't reach the server." : e.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { load(); }, []);
-
-  if (loading) return (
-    <div className="flex items-center justify-center h-64 gap-2">
-      <Loader2 className="w-5 h-5 text-terracotta-500 animate-spin" />
-      <span className="text-terracotta-700 text-sm font-semibold">Loading progress…</span>
-    </div>
-  );
-
-  if (error) return (
-    <div className="glass rounded-2xl p-6 text-center border border-red-200">
-      <p className="text-red-700 text-sm font-bold">{error}</p>
-      <button onClick={load} className="mt-3 text-xs text-terracotta-700 hover:text-terracotta-950 flex items-center gap-1 mx-auto font-semibold">
-        <RefreshCw className="w-3.5 h-3.5" /> Retry
-      </button>
-    </div>
-  );
-
+export default function Progress({ documents }) {
+  const { data, error, reload } = useRemote('/progress/stats');
+  const docName = (id) => documents.find(d => d.id === id)?.filename ?? `Document ${id}`;
   return (
-    <div className="space-y-6 max-w-4xl">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-black text-terracotta-950">Progress</h2>
-          <p className="text-terracotta-700 text-sm mt-0.5 font-medium">Track your study performance over time</p>
-        </div>
-        <button aria-label="Refresh" onClick={load} className="p-2 rounded-xl glass glass-hover text-terracotta-600 hover:text-terracotta-900 transition-all">
-          <RefreshCw className="w-4 h-4" />
-        </button>
-      </div>
-
-      {/* Score summary */}
-      <div className="glass rounded-2xl p-6 flex flex-wrap items-center gap-8">
-        <div className="flex flex-col items-center gap-1">
-          <ScoreRing pct={data?.average_score_pct} />
-          <span className="text-xs text-terracotta-700 font-bold">Average</span>
-        </div>
-        <div className="flex flex-col items-center gap-1">
-          <ScoreRing pct={data?.best_score_pct} />
-          <span className="text-xs text-terracotta-700 font-bold">Best</span>
-        </div>
-        <div className="flex-1 min-w-[200px] grid grid-cols-2 gap-3">
-          {[
-            { label: 'Quizzes Taken',     value: data?.total_quizzes_attempted ?? 0 },
-            { label: 'Docs Studied',       value: data?.documents_studied ?? 0 },
-            { label: 'Qs Answered',        value: data?.total_questions_answered ?? 0 },
-            { label: 'Recent Attempts',    value: data?.recent_attempts?.length ?? 0 },
-          ].map(s => (
-            <div key={s.label} className="bg-white/60 rounded-xl px-3 py-2.5 border border-terracotta-100">
-              <p className="text-xl font-black text-terracotta-950">{s.value}</p>
-              <p className="text-[11px] text-terracotta-700 mt-0.5 font-semibold">{s.label}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Stat cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {STAT_CARDS.map(({ key, label, icon: Icon, bg, ic, border, fmt }, i) => (
-          <motion.div key={key} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.07 }}
-            className="glass glass-hover rounded-xl p-4">
-            <div className={`w-8 h-8 rounded-lg ${bg} border ${border} flex items-center justify-center mb-2`}>
-              <Icon className={`w-4 h-4 ${ic}`} />
-            </div>
-            <p className="text-xl font-black text-terracotta-950">{fmt(data?.[key])}</p>
-            <p className="text-[11px] text-terracotta-700 mt-0.5 font-bold">{label}</p>
-          </motion.div>
-        ))}
-      </div>
-
-      {/* Recent attempts */}
-      {data?.recent_attempts?.length > 0 && (
-        <div className="glass rounded-2xl p-6">
-          <h3 className="text-sm font-bold text-terracotta-900 mb-4 flex items-center gap-2">
-            <Clock className="w-4 h-4 text-terracotta-500" /> Recent Attempts
-          </h3>
-          <div className="space-y-2">
-            {data.recent_attempts.map((a, i) => {
-              const passed = (a.score_pct ?? 0) >= 60;
-              return (
-                <motion.div key={a.attempt_id} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                  transition={{ delay: i * 0.05 }}
-                  className="flex items-center gap-4 px-4 py-3 bg-white/50 rounded-xl border border-terracotta-100">
-                  {a.quiz_type === 'flashcard'
-                    ? <BookOpen className="w-4 h-4 text-olive-600 shrink-0" />
-                    : passed
-                      ? <CheckCircle2 className="w-4 h-4 text-olive-600 shrink-0" />
-                      : <XCircle className="w-4 h-4 text-red-500 shrink-0" />
-                  }
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-terracotta-900">
-                      {a.quiz_type === 'flashcard' ? 'Flashcard Review' : `Quiz #${a.quiz_id}`}
-                    </p>
-                    <p className="text-[11px] text-terracotta-600 mt-0.5 font-medium">
-                      Doc #{a.document_id} · {a.completed_at ? new Date(a.completed_at).toLocaleDateString() : ''}
-                    </p>
-                  </div>
-                  {a.quiz_type !== 'flashcard' && a.score != null && (
-                    <div className="text-right shrink-0">
-                      <p className={`text-sm font-black ${passed ? 'text-olive-700' : 'text-red-600'}`}>
-                        {a.score}/{a.total}
-                      </p>
-                      <p className="text-[10px] text-terracotta-600 font-semibold">{(a.score_pct ?? 0).toFixed(0)}%</p>
-                    </div>
-                  )}
-                  {a.quiz_type === 'flashcard' && (
-                    <span className="text-xs text-olive-800 bg-olive-50 border border-olive-200 px-2 py-0.5 rounded-full font-bold">
-                      Review
-                    </span>
-                  )}
-                </motion.div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+    <div className="mx-auto max-w-6xl px-5 pb-20 pt-6 md:px-12 md:pt-8">
+      <PageHead title="Progress"><Refresh onClick={reload} /></PageHead>
+      <Problem onRetry={reload}>{error}</Problem>
+      {!data ? !error && <div className="space-y-4" aria-label="Loading progress"><div className="skeleton h-28" /><div className="skeleton h-20" /><div className="skeleton h-20" /></div>
+        : !data.recent_attempts.length ? <p className="max-w-[52ch] text-lg text-ink-soft">Nothing marked yet. Take a quiz or go through a set of flashcards, and every attempt is kept here.</p> : (
+          <>
+            <p className="max-w-[30ch] text-pretty font-display text-[1.75rem] font-semibold leading-snug md:text-[2.375rem]">
+              {data.average_score_pct != null && <>Your average is <Mark><Count value={data.average_score_pct} format={pct} /></Mark> and your best is <Mark><Count value={data.best_score_pct} format={pct} /></Mark>. </>}
+              You've answered <Mark><Count value={data.total_questions_answered} /> {data.total_questions_answered === 1 ? 'question' : 'questions'}</Mark> and studied <Mark>{plural(data.documents_studied, 'document')}</Mark>.
+            </p>
+            <h2 className="mt-16 text-2xl">Latest attempts</h2>
+            <ol className="mt-2 divide-y divide-line">{data.recent_attempts.map(a => <Attempt key={a.attempt_id} a={a} name={docName(a.document_id)} />)}</ol>
+          </>
+        )}
     </div>
   );
 }

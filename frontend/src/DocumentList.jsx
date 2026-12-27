@@ -1,168 +1,165 @@
-import { useState, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { FileText, CheckCircle2, Clock, Loader2, Trash2, Upload, AlertCircle } from 'lucide-react';
-import { apiJson } from './api';
+import { useState, useRef, useEffect } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { FileUp } from 'lucide-react';
+import { apiJson, describe } from './api';
+import { bookTitle, plural, shortDate } from './lib';
+import { Confirm, PageHead, Problem } from './ui';
+import Marble from './Marble';
+import { Notebook } from './Notebook';
+import Reader from './Reader';
+import { loadPdfJs } from './pdf';
 
 const MAX_BYTES = 20 * 1024 * 1024;
 
-const STATUS_CONFIG = {
-  ready:      { label: 'Ready',      bg: 'bg-olive-50',       border: 'border-olive-300',      text: 'text-olive-800',      dot: 'bg-olive-500' },
-  processing: { label: 'Processing', bg: 'bg-mustard-50',     border: 'border-mustard-300',    text: 'text-mustard-800',    dot: 'bg-mustard-500 animate-pulse' },
-  pending:    { label: 'Pending',    bg: 'bg-terracotta-50',  border: 'border-terracotta-200', text: 'text-terracotta-700', dot: 'bg-terracotta-300' },
-  failed:     { label: 'Failed',     bg: 'bg-red-50',         border: 'border-red-300',        text: 'text-red-700',        dot: 'bg-red-500' },
-};
+const CLOSING_MS = 660;  // the flight back to the shelf, see .open-book
 
-const StatusBadge = ({ status }) => {
-  const cfg = STATUS_CONFIG[status] ?? STATUS_CONFIG.pending;
+const STATUS = { pending: 'Waiting to be read', processing: 'Being read', failed: "Couldn't be read" };
+
+let poured = false;  // made in front of the visitor once per visit, not on every return to this page
+
+/** The bath a new PDF is dropped into. */
+const Tray = ({ uploading, onFile }) => {
+  const [over, setOver] = useState(false);
+  const input = useRef(null);
+  const bath = useRef(null);
+  const [fresh] = useState(!poured);
+  useEffect(() => { poured = true; }, []);
+
+  useEffect(() => {
+    if (!uploading) return;
+    const stir = () => {
+      bath.current?.swirl({ r: 0.75, turn: 2.6, time: 2.2 });
+      bath.current?.drip([0.15 + Math.random() * 0.7, 0.2 + Math.random() * 0.6], undefined, 0.1);
+    };
+    stir();
+    const timer = setInterval(stir, 1500);
+    return () => clearInterval(timer);
+  }, [uploading]);
+
+  const drop = (e) => {
+    e.preventDefault();
+    setOver(false);
+    if (uploading) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    const at = [(e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height];
+    [0.16, 0.12, 0.08, 0.045].forEach((r, i) => setTimeout(() => bath.current?.drip(at, 1 + i, r), i * 130));
+    onFile(e.dataTransfer.files?.[0]);
+  };
+
   return (
-    <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border ${cfg.bg} ${cfg.border} ${cfg.text}`}>
-      <span className={`w-1.5 h-1.5 rounded-full ${cfg.dot}`} />
-      {cfg.label}
-    </span>
+    <section aria-label="Upload" onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); }} onDrop={drop}
+      className="relative isolate flex min-h-[250px] items-center justify-center overflow-hidden rounded-xl p-6">
+      <Marble ref={bath} seed="tray" palette="cobalt" pattern="curl" state={fresh ? 'pour' : 'still'} drops={44} drift={1} play className="absolute inset-0 -z-10 h-full w-full" />
+      <input ref={input} type="file" accept=".pdf" className="hidden" id="pdf"
+        // Cleared so picking the same file again (after an error) still fires a change.
+        onChange={e => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
+      <div data-dry className={`label px-9 py-7 text-center transition-transform duration-300 ease-out ${over ? 'scale-[1.06]' : ''}`}>
+        <p className="font-display text-xl font-semibold" aria-live="polite">
+          {uploading ? <>Uploading {bookTitle(uploading)}</> : over ? 'Let go to add it' : 'Drop a PDF in the ink'}
+        </p>
+        <p className="mt-1 text-ink-soft">PDF only, up to 20 MB</p>
+        <button type="button" disabled={!!uploading} onClick={() => input.current.click()} className="btn relative z-10 mt-4"><FileUp className="h-5 w-5" /> Choose a file</button>
+      </div>
+    </section>
   );
 };
 
-export default function DocumentList({ documents, isLoading, loadError, onDelete, onUpload }) {
-  const [uploading, setUploading] = useState(false);
-  const [deleting, setDeleting]   = useState(null);
+export default function DocumentList({ documents, openId, onOpen, isLoading, loadError, onChange, onAsk, onQuiz }) {
+  const [uploading, setUploading] = useState('');   // the file's name
   const [error, setError]         = useState('');
-  const [dragOver, setDragOver]   = useState(false);
-  const inputRef = useRef();
+  const [reading, setReading]     = useState(null); // { doc, key, closing }: stays until the book is back on the shelf
+  const [toDelete, setToDelete]   = useState(null);
+  const [deleting, setDeleting]   = useState(null);
 
   const uploadFile = async (file) => {
     if (!file) return;
     // Windows sometimes reports no type for a PDF, so go by the extension as well.
-    if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) { setError('Only PDF files are accepted'); return; }
-    if (file.size > MAX_BYTES) { setError('That file is over the 20 MB limit'); return; }
+    if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) { setError(`${file.name} isn't a PDF. Save it as a PDF and try again.`); return; }
+    if (file.size > MAX_BYTES) { setError(`${file.name} is over the 20 MB limit.`); return; }
     setError('');
-    setUploading(true);
+    setUploading(file.name);
     try {
       const body = new FormData();
       body.append('file', file);
       await apiJson('/upload/', { method: 'POST', body });
-      onUpload?.();
+      onChange();
     } catch (err) {
-      setError(err instanceof TypeError ? 'Upload failed — check connection' : err.message);
+      setError(describe(err));
     } finally {
-      setUploading(false);
+      setUploading('');
     }
   };
 
-  const handleDrop = (e) => {
-    e.preventDefault();
-    setDragOver(false);
-    if (!uploading) uploadFile(e.dataTransfer.files?.[0]);
-  };
-
-  const handleDelete = async (doc) => {
-    if (!window.confirm(`Delete "${doc.filename}"? Its quizzes and scores are deleted too.`)) return;
+  const remove = async (doc) => {
     setError('');
     setDeleting(doc.id);
     try {
       await apiJson(`/documents/${doc.id}`, { method: 'DELETE' });
-      onDelete?.();
+      await onChange();
     } catch (err) {
-      setError(err instanceof TypeError ? 'Delete failed — check connection' : err.message);
+      setError(describe(err));
     } finally { setDeleting(null); }
   };
 
+  const openDoc = documents.find(d => d.id === openId);
+  if (openDoc && (reading?.closing || reading?.doc !== openDoc)) {
+    // A new key each time it is opened: it may be opened again while still flying back.
+    const same = reading && !reading.closing && reading.doc.id === openDoc.id;
+    setReading({ doc: openDoc, key: same ? reading.key : (reading?.key ?? 0) + 1, closing: false });
+  } else if (!openDoc && reading && !reading.closing) setReading({ ...reading, closing: true });
+
+  useEffect(() => {
+    if (!reading?.closing) return;
+    const timer = setTimeout(() => setReading(null), CLOSING_MS);
+    return () => clearTimeout(timer);
+  }, [reading]);
+
+  // An address of a document that isn't there (any more) leads to the shelf.
+  const gone = openId && !isLoading && !loadError && !openDoc;
+  useEffect(() => { if (gone) onOpen(null); }, [gone, onOpen]);
+
   return (
-    <div className="space-y-6 max-w-4xl">
-      <div>
-        <h2 className="text-xl font-black text-terracotta-950">Documents</h2>
-        <p className="text-terracotta-700 text-sm mt-0.5 font-medium">Upload PDFs to study with AI</p>
-      </div>
+    <div className="mx-auto max-w-6xl px-5 pb-16 pt-6 md:px-12 md:pt-8">
+      <PageHead title="Documents" />
+      <Tray uploading={uploading} onFile={uploadFile} />
+      <Problem className="mt-4">{error}</Problem>
+      <Problem className="mt-4" onRetry={onChange}>{loadError}</Problem>
 
-      {/* Upload zone */}
-      <div
-        onDragOver={e => { e.preventDefault(); setDragOver(true); }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={handleDrop}
-        onClick={() => !uploading && inputRef.current?.click()}
-        className={`relative rounded-2xl p-10 flex flex-col items-center gap-3 cursor-pointer transition-all border-2 border-dashed ${
-          dragOver
-            ? 'bg-terracotta-50 border-terracotta-400'
-            : 'glass border-terracotta-200/60 hover:border-terracotta-300'
-        }`}>
-        <input ref={inputRef} type="file" accept=".pdf" className="hidden"
-          // Cleared so picking the same file again (after an error) still fires a change.
-          onChange={e => { uploadFile(e.target.files?.[0]); e.target.value = ''; }} />
-        <div className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-all ${
-          dragOver ? 'bg-terracotta-100' : 'bg-white/70'
-        }`}>
-          {uploading
-            ? <Loader2 className="w-6 h-6 text-terracotta-500 animate-spin" />
-            : <Upload className={`w-6 h-6 ${dragOver ? 'text-terracotta-600' : 'text-terracotta-400'}`} />
-          }
-        </div>
-        <div className="text-center">
-          <p className={`text-sm font-bold ${dragOver ? 'text-terracotta-800' : 'text-terracotta-700'}`}>
-            {uploading ? 'Uploading…' : dragOver ? 'Drop to upload' : 'Drop a PDF here or click to browse'}
-          </p>
-          <p className="text-xs text-terracotta-500 mt-1 font-medium">PDF only · Max 20 MB</p>
-        </div>
-        {(error || loadError) && (
-          <div role="alert" className="flex items-center gap-2 text-red-700 text-xs bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-semibold">
-            <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {error || loadError}
-          </div>
-        )}
-      </div>
-
-      {/* Document list */}
       {isLoading ? (
-        <div className="flex items-center justify-center h-32 gap-2">
-          <Loader2 className="w-5 h-5 text-terracotta-500 animate-spin" />
-          <span className="text-terracotta-700 text-sm font-semibold">Loading documents…</span>
+        <div className="mt-10 grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-8 gap-y-10 md:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]" aria-label="Loading documents">
+          {[0, 1, 2, 3].map(i => <div key={i} className="skeleton aspect-[3/4]" />)}
         </div>
-      ) : documents.length === 0 ? (
-        <div className="glass rounded-2xl p-12 flex flex-col items-center gap-3 text-center border-2 border-dashed border-terracotta-200/60">
-          <div className="w-12 h-12 rounded-xl bg-white/70 flex items-center justify-center">
-            <FileText className="w-6 h-6 text-terracotta-400" />
-          </div>
-          <div>
-            <p className="text-terracotta-800 text-sm font-bold">No documents yet</p>
-            <p className="text-terracotta-600 text-xs mt-1 font-medium">Upload a PDF to get started</p>
-          </div>
-        </div>
+      ) : documents.length === 0 ? !loadError && (
+        <p className="mt-10 max-w-[52ch] text-lg text-ink-soft">
+          Your shelf is empty. Add lecture notes, a chapter or a paper, and it gets a notebook here with a marbled cover of its own.
+        </p>
       ) : (
-        <div className="space-y-2">
-          <p className="text-xs font-bold text-terracotta-700 uppercase tracking-wider">
-            {documents.length} document{documents.length !== 1 ? 's' : ''}
-          </p>
-          <AnimatePresence>
-            {documents.map((doc, i) => (
-              <motion.div key={doc.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, x: -20 }} transition={{ delay: i * 0.04 }}
-                className="glass glass-hover rounded-xl px-4 py-3.5 flex items-center gap-4 group transition-all">
-                <div className="w-9 h-9 rounded-lg bg-terracotta-50 flex items-center justify-center shrink-0 border border-terracotta-200">
-                  <FileText className="w-4 h-4 text-terracotta-600" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-terracotta-950 truncate">{doc.filename}</p>
-                  <div className="flex items-center gap-3 mt-1">
-                    <StatusBadge status={doc.status} />
-                    <span className="text-[11px] text-terracotta-600 flex items-center gap-1 font-medium">
-                      <Clock className="w-3 h-3" />
-                      {doc.upload_date ? new Date(doc.upload_date).toLocaleDateString() : ''}
-                    </span>
-                  </div>
-                  {doc.status === 'failed' && doc.summary && (
-                    <p className="text-xs text-red-700 mt-1 font-medium">{doc.summary}</p>
-                  )}
-                </div>
-                {doc.status === 'ready' && <CheckCircle2 className="w-4 h-4 text-olive-600 shrink-0" />}
-                <button
-                  aria-label={`Delete ${doc.filename}`}
-                  onClick={() => handleDelete(doc)}
-                  disabled={deleting === doc.id}
-                  className="p-1.5 rounded-lg text-terracotta-300 hover:text-red-600 hover:bg-red-50 transition-all opacity-60 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-50">
-                  {deleting === doc.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                </button>
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        </div>
+        <>
+          <h2 className="mt-12 text-2xl">{plural(documents.length, 'notebook')}</h2>
+          <ul className="mt-6 grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-8 gap-y-10 md:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]">
+            <AnimatePresence initial={false} mode="popLayout">
+              {documents.map(doc => (
+                <motion.li key={doc.id} layout="position" initial={{ opacity: 0, y: -36, rotate: -3 }} animate={{ opacity: deleting === doc.id ? 0.4 : 1, y: 0, rotate: 0 }}
+                  exit={{ opacity: 0, scale: 0.9 }} transition={{ type: 'spring', duration: 0.6, bounce: 0.18 }}>
+                  <button type="button" disabled={deleting === doc.id} title={doc.filename} aria-label={`Open ${doc.filename}`}
+                    onClick={() => onOpen(doc.id)} onPointerEnter={() => { loadPdfJs().catch(() => {}); }} data-book={doc.id}
+                    className="book-lift block w-full rounded-l-[4px] rounded-r-xl text-left">
+                    <Notebook name={doc.filename} status={doc.status} className={reading?.doc.id === doc.id ? 'invisible' : ''} />
+                  </button>
+                  <p className={`mt-3 text-sm ${doc.status === 'failed' ? 'font-semibold text-bad' : 'text-ink-soft'}`}>
+                    {STATUS[doc.status] ?? `Added ${shortDate(doc.upload_date)}`}
+                  </p>
+                </motion.li>
+              ))}
+            </AnimatePresence>
+          </ul>
+        </>
       )}
+
+      {reading && <Reader key={reading.key} doc={reading.doc} closing={reading.closing} onClose={() => onOpen(null)}
+        onAsk={onAsk} onQuiz={() => onQuiz(reading.doc.id)} onDelete={() => { onOpen(null); setToDelete(reading.doc); }} />}
+      {toDelete && <Confirm title={`Delete ${bookTitle(toDelete.filename)}?`} body="Its quizzes and scores are deleted too. This can't be undone."
+        action="Delete document" onYes={() => remove(toDelete)} onClose={() => setToDelete(null)} />}
     </div>
   );
 }

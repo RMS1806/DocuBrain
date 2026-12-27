@@ -1,46 +1,20 @@
-import { useState, useEffect } from 'react';
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
-import { motion, useMotionValue } from 'framer-motion';
-import Login from './Login';
-import Dashboard from './Dashboard';
+import { lazy, Suspense, useEffect } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
+import Public from './Public';
 import { getToken, SESSION_ENDED } from './api';
 
-const CustomCursor = () => {
-  const x = useMotionValue(-100);
-  const y = useMotionValue(-100);
-  const [hover, setHover] = useState(false);
+// Its own download, fetched while the visitor is still on the cover.
+const loadApp = () => import('./Dashboard');
+const Dashboard = lazy(loadApp);
 
-  useEffect(() => {
-    const move = e => { x.set(e.clientX - 16); y.set(e.clientY - 16); };
-    const over  = e => setHover(!!(e.target.closest('button,a,input,label,select,textarea')));
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseover', over);
-    return () => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseover', over);
-    };
-  }, [x, y]);
-
-  return (
-    <motion.div className="fixed top-0 left-0 pointer-events-none z-[9999]" style={{ translateX: x, translateY: y }}>
-      <motion.div
-        animate={{ scale: hover ? 1.6 : 1 }}
-        transition={{ type: 'spring', stiffness: 350, damping: 20 }}
-        className="w-8 h-8 rounded-full border-2 border-terracotta-500"
-      />
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 bg-terracotta-600 rounded-full" />
-    </motion.div>
-  );
-};
-
-const ProtectedRoute = ({ children }) => {
-  if (!getToken()) return <Navigate to="/login" replace />;
-  return children;
-};
+const VIEWS = { '/': 'home', '/login': 'login', '/register': 'register' };
 
 function App() {
   const navigate = useNavigate();
+  const path = useLocation().pathname.replace(/(.)\/+$/, '$1');
 
+  useEffect(() => { loadApp().catch(() => {}); }, []);
   useEffect(() => {
     const toLogin = () => navigate('/login', { replace: true });
     // Signing out in one tab signs the others out too.
@@ -53,15 +27,21 @@ function App() {
     };
   }, [navigate]);
 
+  const [, area, tab = 'documents', docId] = path.split('/');
+  const inApp = area === 'dashboard';
+  if (inApp && !getToken()) return <Navigate to="/login" replace />;
+  if (!inApp && getToken()) return <Navigate to="/dashboard" replace />;
+  if (!inApp && !VIEWS[path]) return <Navigate to="/" replace />;
+
   return (
-    <>
-      <CustomCursor />
-      <Routes>
-        <Route path="/login" element={getToken() ? <Navigate to="/dashboard" replace /> : <Login />} />
-        <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
-      </Routes>
-    </>
+    <MotionConfig reducedMotion="user">
+      <AnimatePresence initial={false}>
+        {inApp
+          // Stays put on the way out while the cover closes over it.
+          ? <motion.div key="app" exit={{ opacity: 0.99, transition: { duration: 1.2 } }}><Suspense fallback={null}><Dashboard tab={tab} docId={Number(docId) || null} /></Suspense></motion.div>
+          : <Public key="public" view={VIEWS[path]} />}
+      </AnimatePresence>
+    </MotionConfig>
   );
 }
 

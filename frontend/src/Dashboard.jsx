@@ -1,84 +1,118 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  FileText, MessageSquare, Brain, BarChart2, TrendingUp,
-  LogOut, Bell, X, CheckCircle2, AlertCircle, ChevronRight, User, Layers, Activity,
-} from 'lucide-react';
-import { apiJson, getUserEmail, logout } from './api';
+import { LibraryBig, MessagesSquare, GraduationCap, ChartNoAxesColumn, Medal, Activity, LogOut, Bell, X } from 'lucide-react';
+import { apiJson, describe, getUserEmail, logout } from './api';
 import useNotifications from './useNotifications';
+import { EASE_OUT, usePile } from './lib';
+import Marble from './Marble';
+import { Swatch } from './Notebook';
 import DocumentList  from './DocumentList';
-import ChatInterface  from './ChatInterface';
+import ChatInterface from './ChatInterface';
 import Analytics     from './Analytics';
 import Progress      from './Progress';
 import Quizzes       from './Quizzes';
 import AiOps         from './AiOps';
 
-/* ─── Background orbs ────────────────────────────────────────────────────── */
-const Orbs = () => (
-  <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-    <div className="absolute w-[700px] h-[700px] rounded-full bg-terracotta-200 blur-[140px] opacity-40 -top-64 -left-48" />
-    <div className="absolute w-[500px] h-[500px] rounded-full bg-mustard-100   blur-[120px] opacity-50 -bottom-40 right-0" />
-    <div className="absolute w-[350px] h-[350px] rounded-full bg-olive-200     blur-[100px] opacity-30 top-1/2 right-1/3 -translate-y-1/2" />
-  </div>
-);
-
-/* ─── Notifications ───────────────────────────────────────────────────────────────── */
-const NotifIcon = ({ failed, className }) => failed
-  ? <AlertCircle className={`${className} text-red-600 mt-0.5 shrink-0`} />
-  : <CheckCircle2 className={`${className} text-olive-600 mt-0.5 shrink-0`} />;
-
-const Toast = ({ notif, onDismiss }) => (
-  <motion.div initial={{ opacity: 0, x: 40, scale: 0.9 }} animate={{ opacity: 1, x: 0, scale: 1 }}
-    exit={{ opacity: 0, x: 40 }}
-    className="flex items-start gap-3 glass rounded-xl px-4 py-3 max-w-xs shadow-lg">
-    <NotifIcon failed={notif.failed} className="w-4 h-4" />
-    <p className="text-sm text-terracotta-900 flex-1 leading-snug font-medium">{notif.message}</p>
-    <button aria-label="Dismiss" onClick={() => onDismiss(notif.id)} className="text-terracotta-400 hover:text-terracotta-700 transition-colors">
-      <X className="w-3.5 h-3.5" />
-    </button>
-  </motion.div>
-);
-
-const NAV = [
-  { id: 'documents', label: 'Documents',   icon: FileText      },
-  { id: 'chat',      label: 'Neural Chat', icon: MessageSquare },
-  { id: 'quizzes',   label: 'Quizzes',     icon: Brain         },
-  { id: 'analytics', label: 'Analytics',   icon: BarChart2     },
-  { id: 'progress',  label: 'Progress',    icon: TrendingUp    },
+const SECTIONS = [
+  { id: 'documents', label: 'Documents', icon: LibraryBig,        palette: 'cobalt'   },
+  { id: 'chat',      label: 'Chat',      icon: MessagesSquare,    palette: 'carmine'  },
+  { id: 'quizzes',   label: 'Quizzes',   icon: GraduationCap,     palette: 'marigold' },
+  { id: 'analytics', label: 'Analytics', icon: ChartNoAxesColumn, palette: 'sea'      },
+  { id: 'progress',  label: 'Progress',  icon: Medal,             palette: 'sky'      },
 ];
-const OPS_NAV = { id: 'ops', label: 'AI Ops', icon: Activity };
+const OPS = { id: 'ops', label: 'AI Ops', icon: Activity, palette: 'indigo' };
+const ORDER = [...SECTIONS, OPS].map(s => s.id);
 
-const NavItem = ({ id, label, icon: Icon, active, onClick }) => (
-  <button onClick={() => onClick(id)} aria-label={label} title={label}
-    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all text-left border-l-2 ${
-      active
-        ? 'bg-white/75 border-terracotta-500 text-terracotta-900 shadow-sm'
-        : 'border-transparent text-terracotta-700 hover:bg-white/50 hover:text-terracotta-950'
-    }`}>
-    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-terracotta-600' : 'text-terracotta-500'}`} />
-    <span className="hidden md:inline">{label}</span>
-    {active && <ChevronRight className="hidden md:block w-3.5 h-3.5 ml-auto text-terracotta-400" />}
-  </button>
+/* A page turns on the spine: forwards the old one lifts away, backwards the new one comes down on top. */
+const TURN = { duration: 0.75, ease: [0.45, 0.05, 0.15, 1] };
+const LIFTED = -96;
+
+const Leaf = ({ leaf: { value: tab, z, left, away, arrives }, children }) => (
+  <motion.main id={left ? undefined : 'page'} tabIndex={-1} inert={left ? '' : undefined} initial={arrives ? { rotateY: LIFTED } : false} animate={{ rotateY: away ? LIFTED : 0 }} transition={TURN}
+    style={{ zIndex: z, transformOrigin: 'left center', backfaceVisibility: 'hidden' }}
+    className={`tone-${tab} absolute inset-0 bg-white outline-none ${left ? 'pointer-events-none' : ''}`}>
+    <div className="gutter scroll-thin h-full overflow-y-auto overflow-x-hidden">{children}</div>
+    <motion.div initial={{ opacity: arrives ? 0.5 : 0 }} animate={{ opacity: away ? 0.5 : left ? 0.25 : 0 }} transition={TURN}
+      aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-r from-ink via-ink/40 to-ink/70" />
+  </motion.main>
 );
 
-export default function Dashboard() {
-  const [activeTab, setActiveTab]       = useState('documents');
+const Note = ({ note, onDismiss }) => (
+  <>
+    {note.name && <Swatch name={note.name} className="h-9 w-7" />}
+    <p className="min-w-0 flex-1 text-[0.9375rem] leading-snug [overflow-wrap:anywhere]">{note.message}</p>
+    <button type="button" aria-label="Dismiss" onClick={() => onDismiss(note.id)} className="btn btn-quiet btn-icon -my-2.5 -mr-3 shrink-0">
+      <X className="h-4 w-4" />
+    </button>
+  </>
+);
+
+const Notifications = ({ notes, unread, onOpen, onDismiss }) => {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e) => { if (e.key === 'Escape' || (e.type === 'pointerdown' && !box.current.contains(e.target))) setOpen(false); };
+    window.addEventListener('pointerdown', away);
+    window.addEventListener('keydown', away);
+    return () => { window.removeEventListener('pointerdown', away); window.removeEventListener('keydown', away); };
+  }, [open]);
+
+  return (
+    <div ref={box} className="relative">
+      <button type="button" aria-label={unread ? `Notifications, ${unread} new` : 'Notifications'} aria-expanded={open}
+        onClick={() => { setOpen(v => !v); onOpen(); }} className="btn btn-icon btn-quiet bg-white">
+        <Bell className="h-5 w-5" />
+        {unread > 0 && (
+          <span className="absolute right-0.5 top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-tone px-1 text-xs font-bold text-tone-on">
+            {unread > 9 ? '9+' : unread}
+          </span>
+        )}
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }}
+            transition={{ duration: 0.18, ease: EASE_OUT }} style={{ transformOrigin: 'calc(100% - 22px) -8px' }}
+            className="absolute right-0 top-12 w-[min(21rem,calc(100vw-2rem))] rounded-xl bg-white p-2 text-ink shadow-lifted">
+            {notes.length === 0
+              ? <p className="px-3 py-5 text-ink-soft">Nothing yet. You'll hear here when a document is ready.</p>
+              : <ul className="max-h-80 overflow-y-auto">
+                  {notes.map(n => <li key={n.id} className="flex items-start gap-3 rounded-lg px-3 py-3"><Note note={n} onDismiss={onDismiss} /></li>)}
+                </ul>}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+export default function Dashboard({ tab, docId }) {
+  const navigate = useNavigate();
   const [documents, setDocuments]       = useState([]);
   const [isLoadingDocs, setLoadingDocs] = useState(true);
   const [docsError, setDocsError]       = useState('');
   const [notifications, setNotifs]      = useState([]);  // history, shown under the bell
   const [toasts, setToasts]             = useState([]);  // the same, but gone after 6 s
-  const [showNotifs, setShowNotifs]     = useState(false);
   const [unread, setUnread]             = useState(0);
-  const [canSeeOps, setCanSeeOps]       = useState(false);
+  const [canSeeOps, setCanSeeOps]       = useState(null);  // null until the server has said
+  const [quizDoc, setQuizDoc]           = useState(null);  // picked with "Make a quiz" on a document
+  const endpaper = useRef(null);
 
-  // The spinner shows only before the first load; later refreshes keep the list in place.
+  const leaves = usePile(tab, (from) => ORDER.indexOf(tab) > ORDER.indexOf(from), TURN.duration);
+  useEffect(() => { endpaper.current?.swirl({ at: [0.5, 0.25 + 0.1 * ORDER.indexOf(tab)], r: 0.55, turn: 1.7 }); }, [tab]);
+
+  const goTo = useCallback((id) => navigate(id === 'documents' ? '/dashboard' : `/dashboard/${id}`), [navigate]);
+
+  const openDocument = useCallback((id) => navigate(id ? `/dashboard/documents/${id}` : '/dashboard'), [navigate]);
+
+  // The skeleton shows only before the first load; later refreshes keep the shelf in place.
   const fetchDocuments = useCallback(async () => {
     try {
       setDocuments(await apiJson('/documents/'));
       setDocsError('');
     } catch (err) {
-      setDocsError(err instanceof TypeError ? "Can't reach the server." : err.message);
+      setDocsError(describe(err));
     } finally { setLoadingDocs(false); }
   }, []);
 
@@ -86,9 +120,9 @@ export default function Dashboard() {
 
   // Admins only. The server checks this too; here it just decides whether to show the tab.
   useEffect(() => {
-    apiJson('/auth/me').then(me => setCanSeeOps(me.permissions.includes('ops:read'))).catch(() => {});
+    apiJson('/auth/me').then(me => setCanSeeOps(me.permissions.includes('ops:read'))).catch(() => setCanSeeOps(false));
   }, []);
-  const nav = canSeeOps ? [...NAV, OPS_NAV] : NAV;
+  const sections = canSeeOps ? [...SECTIONS, OPS] : SECTIONS;
 
   // Backstop for a missed push: keep checking while anything is still being processed.
   const isProcessing = documents.some(d => d.status === 'pending' || d.status === 'processing');
@@ -101,8 +135,8 @@ export default function Dashboard() {
   const dismissToast = useCallback((id) => setToasts(p => p.filter(n => n.id !== id)), []);
   const dismissNotif = (id) => setNotifs(p => p.filter(n => n.id !== id));
 
-  const addNotif = useCallback((message, failed) => {
-    const notif = { id: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, message, failed };
+  const addNotif = useCallback((message, name) => {
+    const notif = { id: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, message, name };
     setNotifs(p => [notif, ...p].slice(0, 50));
     setToasts(p => [...p, notif]);
     setUnread(u => u + 1);
@@ -111,139 +145,81 @@ export default function Dashboard() {
 
   useNotifications(useCallback((data) => {
     if (data.type !== 'document.ready' && data.type !== 'document.failed') return;
-    const failed = data.type === 'document.failed';
-    const name = data.filename ?? `#${data.document_id}`;
-    addNotif(failed ? `Couldn't process ${name}. ${data.detail ?? ''}` : `Document ready: ${name}`, failed);
+    const name = data.filename ?? `Document ${data.document_id}`;
+    addNotif(data.type === 'document.failed' ? `${name} couldn't be read. ${data.detail ?? ''}` : `${name} is ready to study.`, data.filename);
     fetchDocuments();
   }, [addNotif, fetchDocuments]));
 
   const email = getUserEmail();
+  const section = [...SECTIONS, OPS].find(s => s.id === tab);
+  useEffect(() => { document.title = `${section?.label ?? 'Documents'}, DocuBrain`; }, [section]);
+  if (!section || (tab === 'ops' && canSeeOps === false)) return <Navigate to="/dashboard" replace />;
 
   return (
-    <div className="min-h-screen flex relative">
-      <Orbs />
+    <div className={`tone-${tab} fixed inset-0 flex flex-col overflow-hidden bg-white md:flex-row`}>
+      <a href="#page" className="btn sr-only !absolute left-4 top-4 z-50 focus:not-sr-only">Skip to the page</a>
 
-      {/* ── Sidebar ─────────────────────────────────────────────────────────── */}
-      <aside className="fixed top-0 left-0 h-full w-14 md:w-56 z-20 flex flex-col"
-        style={{
-          background: 'rgba(253,245,242,0.78)',
-          backdropFilter: 'blur(24px)',
-          WebkitBackdropFilter: 'blur(24px)',
-          borderRight: '1px solid rgba(255,248,240,0.90)',
-          boxShadow: 'inset -1px 0 0 rgba(193,112,90,0.18)',
-        }}>
-
-        {/* Logo */}
-        <div className="px-3 md:px-4 py-5" style={{ borderBottom: '1px solid rgba(255,248,240,0.85)' }}>
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-terracotta-600 to-olive-600 flex items-center justify-center shadow-md shadow-terracotta-200">
-              <Layers className="w-4 h-4 text-white" />
-            </div>
-            <span className="hidden md:inline font-black tracking-tight text-terracotta-950">Docu<span className="grad-text">Brain</span></span>
-          </div>
+      {/* The inside of the cover, with the index tabs */}
+      <aside className="relative isolate z-10 flex h-16 shrink-0 items-center justify-between px-3 md:h-full md:w-60 md:flex-col md:items-stretch md:px-0">
+        <Marble ref={endpaper} seed="DocuBrain endpaper" palette={section.palette} pattern="gelgit" drops={46} className="absolute inset-0 -z-10 h-full w-full" />
+        <div className="label px-6 py-2 md:mx-5 md:mt-6 md:py-5 md:text-center">
+          <span className="font-display text-lg font-bold tracking-tight md:text-2xl">DocuBrain</span>
         </div>
 
-        {/* Nav */}
-        <nav className="flex-1 px-1.5 md:px-3 py-3 space-y-0.5 overflow-y-auto">
-          {nav.map(item => (
-            <NavItem key={item.id} {...item} active={activeTab === item.id} onClick={setActiveTab} />
+        <nav aria-label="Sections" className="z-0 hidden flex-1 flex-col gap-1.5 overflow-hidden pt-10 md:flex">
+          {sections.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" onClick={() => goTo(id)} aria-current={tab === id ? 'page' : undefined} className={`tone-${id} index-tab isolate`}>
+              <Icon className="h-5 w-5 shrink-0" /><span>{label}</span>
+            </button>
           ))}
         </nav>
 
-        {/* Footer */}
-        <div className="p-1.5 md:p-3 space-y-1" style={{ borderTop: '1px solid rgba(255,248,240,0.85)' }}>
-          <div className="flex items-center gap-2.5 px-2 py-1.5">
-            <div className="w-7 h-7 shrink-0 rounded-full bg-terracotta-100 flex items-center justify-center">
-              <User className="w-3.5 h-3.5 text-terracotta-700" />
-            </div>
-            <span title={email} className="hidden md:block text-xs text-terracotta-800 font-bold truncate min-w-0">{email || 'User'}</span>
-          </div>
-          <button onClick={logout} aria-label="Sign out" title="Sign out"
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-terracotta-600 font-semibold hover:text-red-700 hover:bg-red-50/60 transition-all">
-            <LogOut className="w-4 h-4 shrink-0" /> <span className="hidden md:inline">Sign out</span>
-          </button>
+        <div className="label label-sm flex items-center gap-1 px-2 py-1 md:mx-5 md:mb-6 md:px-3 md:py-2">
+          <span title={email} className="hidden min-w-0 flex-1 truncate text-sm font-semibold md:block">{email}</span>
+          <button type="button" onClick={logout} aria-label="Sign out" title="Sign out" className="btn btn-quiet btn-icon relative z-10 shrink-0"><LogOut className="h-5 w-5" /></button>
         </div>
       </aside>
 
-      {/* ── Main ────────────────────────────────────────────────────────────── */}
-      <div className="flex-1 min-w-0 ml-14 md:ml-56 flex flex-col min-h-screen relative z-10">
+      <div className="relative isolate min-h-0 flex-1" style={{ perspective: 2200, perspectiveOrigin: '30% 50%' }}>
+        <div className="absolute right-4 top-4 z-[999] md:right-8 md:top-8">
+          <Notifications notes={notifications} unread={unread} onOpen={() => setUnread(0)} onDismiss={dismissNotif} />
+        </div>
 
-        {/* Top bar */}
-        <header className="sticky top-0 z-10 h-14 flex items-center justify-between px-6"
-          style={{
-            background: 'rgba(253,245,242,0.72)',
-            backdropFilter: 'blur(20px)',
-            WebkitBackdropFilter: 'blur(20px)',
-            borderBottom: '1px solid rgba(255,248,240,0.88)',
-          }}>
-          <h1 className="text-sm font-bold text-terracotta-900 capitalize">
-            {nav.find(n => n.id === activeTab)?.label ?? 'Dashboard'}
-          </h1>
-
-          <div className="relative">
-            <button aria-label="Notifications" onClick={() => { setShowNotifs(v => !v); setUnread(0); }}
-              className="relative p-2 rounded-xl bg-white/60 hover:bg-white/80 border border-terracotta-100 transition-all text-terracotta-600 hover:text-terracotta-900">
-              <Bell className="w-4 h-4" />
-              {unread > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-terracotta-500 text-white text-[9px] font-bold flex items-center justify-center">
-                  {unread > 9 ? '9+' : unread}
-                </span>
-              )}
-            </button>
-
-            <AnimatePresence>
-              {showNotifs && (
-                <motion.div initial={{ opacity: 0, y: -8, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -8, scale: 0.95 }}
-                  className="absolute right-0 top-11 w-72 glass rounded-xl overflow-hidden z-50 shadow-xl">
-                  <div className="px-4 py-3 flex items-center justify-between" style={{ borderBottom: '1px solid rgba(255,248,240,0.80)' }}>
-                    <span className="text-xs font-bold text-terracotta-800">Notifications</span>
-                    <button aria-label="Close" onClick={() => setShowNotifs(false)} className="text-terracotta-400 hover:text-terracotta-700 transition-colors">
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  {notifications.length === 0
-                    ? <p className="text-terracotta-500 text-xs text-center py-6 font-medium">No notifications yet</p>
-                    : <div className="divide-y divide-terracotta-50 max-h-64 overflow-y-auto">
-                        {notifications.map(n => (
-                          <div key={n.id} className="flex items-start gap-2.5 px-4 py-3">
-                            <NotifIcon failed={n.failed} className="w-3.5 h-3.5" />
-                            <p className="text-xs text-terracotta-900 flex-1 font-medium">{n.message}</p>
-                            <button aria-label="Dismiss" onClick={() => dismissNotif(n.id)} className="text-terracotta-300 hover:text-terracotta-600 transition-colors">
-                              <X className="w-3 h-3" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                  }
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </header>
-
-        {/* Page content */}
-        <main className="flex-1 p-4 md:p-6 overflow-y-auto">
-          <AnimatePresence mode="wait">
-            <motion.div key={activeTab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }}>
-              {activeTab === 'documents' && <DocumentList documents={documents} isLoading={isLoadingDocs} loadError={docsError} onDelete={fetchDocuments} onUpload={fetchDocuments} />}
-              {activeTab === 'chat'      && <ChatInterface />}
-              {activeTab === 'quizzes'   && <Quizzes documents={documents} />}
-              {activeTab === 'analytics' && <Analytics />}
-              {activeTab === 'progress'  && <Progress />}
-              {activeTab === 'ops' && canSeeOps && <AiOps />}
-            </motion.div>
-          </AnimatePresence>
-        </main>
+        {leaves.map(leaf => (
+          <Leaf key={leaf.id} leaf={leaf}>
+            {leaf.value === 'documents' && <DocumentList documents={documents} openId={leaf.left ? null : docId} onOpen={openDocument} isLoading={isLoadingDocs} loadError={docsError} onChange={fetchDocuments}
+              onAsk={() => goTo('chat')} onQuiz={(id) => { setQuizDoc(id); goTo('quizzes'); }} />}
+            {leaf.value === 'chat'      && <ChatInterface documents={documents} />}
+            {leaf.value === 'quizzes'   && <Quizzes documents={documents} startWith={quizDoc} />}
+            {leaf.value === 'analytics' && <Analytics />}
+            {leaf.value === 'progress'  && <Progress documents={documents} />}
+            {leaf.value === 'ops' && canSeeOps && <AiOps />}
+          </Leaf>
+        ))}
       </div>
 
-      {/* Floating toasts */}
-      <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-2 items-end">
-        <AnimatePresence>
-          {toasts.slice(-3).map(n => <Toast key={n.id} notif={n} onDismiss={dismissToast} />)}
+      {/* Phones: the index sits along the bottom edge */}
+      <nav aria-label="Sections" className="z-10 flex shrink-0 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+        {sections.map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" onClick={() => goTo(id)} aria-current={tab === id ? 'page' : undefined}
+            className={`tone-${id} group flex min-h-[60px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold text-ink-soft aria-[current]:text-ink`}>
+            <span className="grid h-7 w-12 place-items-center rounded-full transition-colors duration-200 group-aria-[current]:bg-tone group-aria-[current]:text-tone-on"><Icon className="h-5 w-5" /></span>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <ol aria-live="polite" className="pointer-events-none fixed bottom-20 right-4 z-40 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-3 md:bottom-6 md:right-6">
+        <AnimatePresence mode="popLayout">
+          {toasts.slice(-3).map(n => (
+            <motion.li key={n.id} layout="position" initial={{ opacity: 0, x: 60 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 60 }}
+              transition={{ type: 'spring', duration: 0.5, bounce: 0.12 }}
+              className="pointer-events-auto flex items-start gap-3 rounded-xl bg-white px-4 py-3.5 shadow-lifted">
+              <Note note={n} onDismiss={dismissToast} />
+            </motion.li>
+          ))}
         </AnimatePresence>
-      </div>
+      </ol>
     </div>
   );
 }

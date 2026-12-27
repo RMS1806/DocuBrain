@@ -2,77 +2,221 @@
 @tailwind components;
 @tailwind utilities;
 
-* { box-sizing: border-box; }
+/* Besley and Atkinson Hyperlegible Next, both under the SIL Open Font License (see src/fonts). */
+@font-face { font-family: Besley; src: url('./fonts/besley-latin-wght-normal.woff2') format('woff2'); font-weight: 400 900; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: Besley; src: url('./fonts/besley-latin-ext-wght-normal.woff2') format('woff2'); font-weight: 400 900; font-display: swap; unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0; }
+@font-face { font-family: Atkinson; src: url('./fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2') format('woff2'); font-weight: 200 800; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: Atkinson; src: url('./fonts/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2') format('woff2'); font-weight: 200 800; font-display: swap; unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0; }
+@font-face { font-family: Atkinson; font-style: italic; src: url('./fonts/atkinson-hyperlegible-next-latin-wght-italic.woff2') format('woff2'); font-weight: 200 800; font-display: swap; unicode-range: U+0000-00FF, U+2000-206F, U+20AC; }
 
-/* ── Warm earthy background ───────────────────────────────────────────────── */
-body {
-  min-height: 100vh;
-  background-color: #FAF7F0;
-  background-image:
-    repeating-linear-gradient(
-      135deg,
-      transparent              0px,
-      transparent              80px,
-      rgba(193,112,90,0.10)   80px,
-      rgba(193,112,90,0.10)  100px
-    );
-  color: #2C1A10;
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  overflow-x: hidden;
+/* The ink each section is printed in: its fill, the text on that fill, a pale tint, and a shade that reads on the tint. */
+:root, .tone-documents { --tone: #2846cf; --tone-on: #ffffff; --tone-wash: #e9eefb; --tone-deep: #2039b0; }
+.tone-chat      { --tone: #b81f3f; --tone-on: #ffffff; --tone-wash: #fdeef0; --tone-deep: #9a1732; }
+.tone-quizzes   { --tone: #f2a81d; --tone-on: #171a3d; --tone-wash: #fff6df; --tone-deep: #8a5400; }
+.tone-analytics { --tone: #0a6f66; --tone-on: #ffffff; --tone-wash: #e6f5f2; --tone-deep: #085a53; }
+.tone-progress  { --tone: #7cc3ee; --tone-on: #171a3d; --tone-wash: #ecf6fd; --tone-deep: #1f6a9f; }
+.tone-ops       { --tone: #33408f; --tone-on: #ffffff; --tone-wash: #e8ebf6; --tone-deep: #2a3578; }
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; accent-color: var(--tone); scrollbar-color: #b5bcd8 transparent; }
+  body { @apply bg-white font-sans text-base leading-relaxed text-ink antialiased; caret-color: var(--tone); }
+  h1, h2, h3 { @apply font-display font-semibold text-balance; letter-spacing: -0.015em; }
+  h1 { line-height: 1.08; }
+  h2, h3 { line-height: 1.2; }
+  ::selection { background: #f9c645; color: #171a3d; }
+  :focus-visible { outline: 2.5px solid var(--focus, var(--tone-deep)); outline-offset: 3px; }
+  button, a, input, select { touch-action: manipulation; }
+  button:disabled { cursor: not-allowed; }
+  dialog { color: inherit; }
 }
 
-/* The custom cursor in App.jsx replaces the real one, for mice only. "!important" because
-   Tailwind's cursor-pointer would otherwise bring the real one back on top of it. */
-@media (pointer: fine) {
-  * { cursor: none !important; }
+@layer components {
+  /* ── Controls ──────────────────────────────────────────────────────────── */
+  .btn {
+    @apply relative inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-ink px-5 font-semibold text-white;
+    transition: transform 160ms theme('transitionTimingFunction.out'), background-color 160ms ease, opacity 160ms ease;
+  }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn:disabled { @apply bg-line text-ink-soft; }
+  .btn-tone { @apply bg-tone text-tone-on; }
+  .btn-line { @apply bg-white text-ink; box-shadow: inset 0 0 0 1.5px theme('colors.ink.DEFAULT'); }
+  .btn-line:disabled { @apply bg-white; box-shadow: inset 0 0 0 1.5px theme('colors.line'); }
+  .btn-quiet { @apply bg-transparent px-3 text-ink-soft; }
+  .btn-quiet:disabled { @apply bg-transparent opacity-50; }
+  .btn-dark { @apply bg-transparent px-3 text-white; --focus: #fff; }
+  .btn-dark:disabled { @apply bg-transparent text-white opacity-35; }
+  .btn-icon { @apply w-11 px-0; }
+  @media (hover: hover) and (pointer: fine) {
+    .btn:hover:not(:disabled) { @apply bg-[#2a2f63]; }
+    .btn-tone:hover:not(:disabled) { background-color: color-mix(in oklab, var(--tone) 88%, #171a3d); }
+    .btn-line:hover:not(:disabled) { @apply bg-wash; }
+    .btn-dark:hover:not(:disabled) { background-color: rgb(255 255 255 / .14); }
+    .btn-quiet:hover:not(:disabled) { @apply bg-tone-wash text-ink; }
+  }
+
+  .field {
+    @apply min-h-[48px] w-full rounded-lg bg-white px-3.5 text-ink placeholder:text-ink-faint;
+    box-shadow: inset 0 0 0 1.5px #9aa1c4;
+    transition: box-shadow 160ms ease;
+  }
+  .field:focus { outline: none; box-shadow: inset 0 0 0 2.5px var(--tone-deep); }
+
+  .link { @apply font-semibold text-tone-deep underline underline-offset-4; text-decoration-thickness: 1.5px; }
+
+  /* ── Paper ─────────────────────────────────────────────────────────────── */
+
+  /* A stationer's label: scooped corners and an inner rule. Plain rounded corners where
+     the browser doesn't know corner-shape yet. */
+  .label { @apply relative bg-white text-ink; border-radius: 14px; corner-shape: scoop; }
+  .label::after {
+    content: ''; position: absolute; inset: 5px; pointer-events: none;
+    border: 1.5px solid currentColor; border-radius: 11px; corner-shape: scoop;
+  }
+  .label-sm { border-radius: 8px; }
+  .label-sm::after { inset: 3px; border-width: 1px; border-radius: 6px; }
+
+  /* The page curves down into the spine. */
+  .gutter { background: linear-gradient(90deg, rgb(23 26 61 / .14), rgb(23 26 61 / .04) 14px, transparent 38px) no-repeat, #fff; }
+
+  /* ── Answers (rendered markdown) ───────────────────────────────────────── */
+  .prose-answer { @apply max-w-[68ch] text-[1.0625rem] leading-[1.7]; overflow-wrap: anywhere; }
+  .prose-answer > * + * { margin-top: 0.85em; }
+  .prose-answer ul { list-style: disc; padding-left: 1.3em; }
+  .prose-answer ol { list-style: decimal; padding-left: 1.5em; }
+  .prose-answer li + li { margin-top: 0.35em; }
+  .prose-answer li::marker { color: var(--tone-deep); font-weight: 700; }
+  .prose-answer :is(h1, h2, h3, h4) { @apply font-display font-semibold; font-size: 1.15em; margin-top: 1.4em; }
+  .prose-answer strong { font-weight: 700; }
+  .prose-answer a { @apply link; }
+  .prose-answer code { font-family: ui-monospace, monospace; font-size: 0.9em; @apply rounded bg-wash px-1 py-0.5; }
+  .prose-answer pre { overflow-x: auto; @apply rounded-lg bg-wash p-4; }
+  .prose-answer pre code { background: none; padding: 0; }
+  .prose-answer blockquote { @apply rounded-lg bg-wash px-4 py-3; }
+  .prose-answer table { @apply block overflow-x-auto text-[0.95em]; }
+  .prose-answer :is(th, td) { @apply border-b border-line py-1.5 pr-5 text-left; }
+
+  /* Words of an answer soak in as they arrive. Finished words keep their place. */
+  .soak { animation: soak 520ms theme('transitionTimingFunction.out') both; }
+
+  .skeleton { @apply rounded-lg bg-wash; animation: breathe 1.6s ease-in-out infinite alternate; }
+
+  .scroll-thin { scrollbar-width: thin; }
 }
 
-/* ── Chat answers (rendered markdown) ──────────────────────────────────────── */
-.markdown { overflow-wrap: anywhere; }
-.markdown > * + * { margin-top: 0.6em; }
-.markdown ul { list-style: disc; padding-left: 1.25em; }
-.markdown ol { list-style: decimal; padding-left: 1.5em; }
-.markdown li + li { margin-top: 0.25em; }
-.markdown h1, .markdown h2, .markdown h3, .markdown h4 { font-weight: 800; }
-.markdown strong { font-weight: 800; }
-.markdown a { text-decoration: underline; }
-.markdown code { font-family: ui-monospace, monospace; font-size: 0.9em; background: rgba(193,112,90,0.12); border-radius: 4px; padding: 0.1em 0.3em; }
-.markdown pre { overflow-x: auto; background: rgba(193,112,90,0.12); border-radius: 8px; padding: 0.75em; }
-.markdown pre code { background: none; padding: 0; }
+@keyframes soak { from { opacity: 0; filter: blur(5px); } }
+@keyframes breathe { to { opacity: 0.45; } }
 
-/* ── Glass utility ─────────────────────────────────────────────────────────── */
-.glass {
-  background: rgba(255, 252, 248, 0.68);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid rgba(255, 248, 240, 0.88);
-  box-shadow:
-    0 4px 24px rgba(181, 71, 54, 0.10),
-    0 1px 3px  rgba(0, 0, 0, 0.05),
-    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+/* Ink spreading from where the pointer pressed (--x, --y). Used by quiz answers. */
+.ink-fill::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--tone);
+  clip-path: circle(0% at var(--x, 24px) var(--y, 50%));
+  transition: clip-path 380ms theme('transitionTimingFunction.out');
+}
+.ink-fill[aria-pressed='true']::before { clip-path: circle(150% at var(--x, 24px) var(--y, 50%)); transition-duration: 620ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .soak { animation-name: soak-still; }
+  .skeleton { animation: none; }
+  .btn, .ink-fill::before { transition-property: background-color, opacity; }
+}
+@keyframes soak-still { from { opacity: 0; } }
+
+/* Native <dialog>: it rises like a sheet lifted off the desk, and can be closed mid-way. */
+.sheet {
+  width: min(27rem, calc(100vw - 2rem)); margin: auto; padding: 0; background: #fff; border-radius: 14px;
+  box-shadow: theme('boxShadow.lifted'); opacity: 0; transform: translateY(14px) scale(0.97);
+  transition: opacity 220ms theme('transitionTimingFunction.out'), transform 220ms theme('transitionTimingFunction.out'), overlay 220ms allow-discrete, display 220ms allow-discrete;
+}
+.sheet[open] { opacity: 1; transform: none; }
+.sheet::backdrop { background: rgb(23 26 61 / .45); opacity: 0; transition: opacity 220ms ease, overlay 220ms allow-discrete, display 220ms allow-discrete; }
+.sheet[open]::backdrop { opacity: 1; }
+@starting-style {
+  .sheet[open] { opacity: 0; transform: translateY(14px) scale(0.97); }
+  .sheet[open]::backdrop { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .sheet, .sheet[open] { transform: none; } }
+
+/* ── Notebooks ───────────────────────────────────────────────────────────── */
+.book { position: relative; aspect-ratio: 3 / 4; perspective: 1100px; }
+.book-block {   /* the pages, seen past the edge of the cover */
+  position: absolute; inset: 1.2% 1.2% 1.2% 2%; border-radius: 3px 10px 10px 3px;
+  background: linear-gradient(90deg, rgb(23 26 61 / .22), transparent 16%), repeating-linear-gradient(90deg, #fff 0 2px, #e3e7f2 2px 3px) right / 9px 100% no-repeat, #fff;
+  box-shadow: theme('boxShadow.paper');
+}
+.book-front {
+  position: absolute; inset: 0; transform-origin: left center;
+  transition: transform 520ms theme('transitionTimingFunction.out');
+}
+.book-lift { transition: transform 160ms theme('transitionTimingFunction.out'); }
+.book-lift:active { transform: scale(0.98); }
+@media (hover: hover) and (pointer: fine) {
+  .book-lift:hover .book-front { transform: rotateY(-26deg); }
+}
+.book-lift:focus-visible .book-front { transform: rotateY(-26deg); }
+
+/* ── The app: a marbled board with index tabs, and pages that turn ───────── */
+.index-tab { position: relative; display: flex; align-items: center; height: 3.25rem; width: 100%; padding-left: 1.75rem; gap: .75rem; font-weight: 600; text-align: left; transition: color 200ms ease; color: var(--tone-on); --focus: #171a3d; outline-offset: -6px; }
+.index-tab::before {
+  content: ''; position: absolute; inset: 0 -1px 0 .75rem; z-index: -1; border-radius: 10px 0 0 10px; background: var(--tone);
+  box-shadow: -2px 3px 8px rgb(23 26 61 / .3); transform: translateX(14px);
+  transition: transform 320ms theme('transitionTimingFunction.out'), background-color 200ms ease;
+}
+.index-tab > * { transform: translateX(8px); transition: transform 320ms theme('transitionTimingFunction.out'); }
+.index-tab[aria-current]::before { transform: none; background: #fff; }
+.index-tab[aria-current] { color: theme('colors.ink.DEFAULT'); }
+.index-tab[aria-current] > * { transform: none; }
+@media (hover: hover) and (pointer: fine) {
+  .index-tab:not([aria-current]):hover::before { transform: translateX(6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .book-front, .index-tab::before, .index-tab > * { transition: none; }
+  .book-lift:hover .book-front, .book-lift:focus-visible .book-front { transform: none; }
 }
 
-.glass-hover:hover {
-  background: rgba(255, 252, 248, 0.82);
-  border-color: rgba(255, 248, 240, 0.95);
+/* A drop landing: score marks in Progress. */
+.land { animation: land 420ms theme('transitionTimingFunction.out') both; }
+@keyframes land { from { opacity: 0; transform: scale(0.4); } }
+@media (prefers-reduced-motion: reduce) { .land { animation: none; } }
+
+/* ── Reader: a notebook opened on its real pages ─────────────────────────── */
+.reader { position: fixed; inset: 0; z-index: 50; margin: 0; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; overflow: hidden; background: none; color: #fff; }
+.reader-desk { position: absolute; inset: 0; background: theme('colors.ink.DEFAULT'); transition: opacity 420ms ease; }
+.reader[data-phase='shelf'] .reader-desk { opacity: 0; }
+.reader-bar { position: absolute; inset-inline: 0; z-index: 3; display: flex; align-items: center; gap: .5rem; height: 64px; padding: 0 .75rem; background: theme('colors.ink.DEFAULT'); transition: opacity 300ms ease; }
+.reader[data-phase='shelf'] :is(.reader-bar, .reader-note) { opacity: 0; }
+.reader-page { height: 2.75rem; border-radius: .5rem; background: rgb(255 255 255 / .12); text-align: center; font-weight: 600; color: #fff; --focus: #fff; }
+.reader-note { position: absolute; inset-inline: 1rem; bottom: 0; z-index: 2; display: grid; min-height: 64px; place-items: center; padding-block: .5rem; }
+.reader-stage { position: absolute; inset: 0; perspective: 2600px; transition: opacity 260ms ease, visibility 260ms; }
+.reader-scroll { position: absolute; inset: 64px 0; overflow: auto; padding: 16px; outline-offset: -4px; animation: surface 300ms theme('transitionTimingFunction.out'); }
+@keyframes surface { from { opacity: 0; transform: translateY(16px); } }
+
+.open-book { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform-style: preserve-3d; transition: transform 640ms theme('transitionTimingFunction.page'), width 300ms theme('transitionTimingFunction.out'), height 300ms theme('transitionTimingFunction.out'), opacity 300ms ease; }
+.open-book.open { transition-duration: 900ms, 300ms, 300ms, 300ms; }
+.front-board, .book-leaf { position: absolute; inset: 0; transform-origin: left center; transform-style: preserve-3d; }
+.front-board { transition: transform 460ms theme('transitionTimingFunction.page'); }
+.open .front-board { transition: transform 950ms theme('transitionTimingFunction.in-out'); }
+.book-leaf { transition: transform 800ms cubic-bezier(0.45, 0.05, 0.15, 1); }
+/* Shutting: every page falls back to the right before the cover comes over it. */
+.open-book.shelf .book-leaf { transition: transform 300ms theme('transitionTimingFunction.page'); }
+.leaf-face { position: absolute; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.leaf-front, .book-leaf .leaf-back { inset: 0; background: #fff; }
+.leaf-back { transform: rotateY(180deg); }
+/* Pages curve into the spine: on the left edge of a right-hand page, and the other way round. */
+.book-leaf .leaf-face::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgb(23 26 61 / .22), rgb(23 26 61 / .05) 3%, transparent 9%); }
+.book-leaf .leaf-back::after { transform: scaleX(-1); }
+.leaf-shade { position: absolute; inset: 0; background: theme('colors.ink.DEFAULT'); opacity: 0; pointer-events: none; }
+
+.pdf-page { display: grid; place-items: center; background: #fff; color: theme('colors.ink.soft'); }
+.pdf-sheet { position: relative; }
+.pdf-sheet canvas { display: block; width: 100%; height: 100%; }
+.textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: transparent; }
+.textLayer :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0 0; }
+.textLayer span.markedContent { top: 0; height: 0; }
+.textLayer ::selection { color: transparent; background: rgb(249 198 69 / .5); }
+.textLayer br::selection { background: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  .open-book, .open-book.open, .front-board, .open .front-board, .book-leaf { transition-property: opacity; transition-delay: 0s; }
+  .leaf-shade { display: none; }
+  .reader-scroll { animation: none; }
 }
-
-/* ── Gradient text ─────────────────────────────────────────────────────────── */
-.grad-text {
-  background: linear-gradient(135deg, #b54736, #7a8433);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-/* ── Scrollbar ─────────────────────────────────────────────────────────────── */
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(181,71,54,0.30); border-radius: 99px; }
-::-webkit-scrollbar-thumb:hover { background: #b54736; }
-
-/* ── Selection ─────────────────────────────────────────────────────────────── */
-::selection { background: #f4cfc5; color: #2C1A10; }
-
-/* ── Smooth transitions ────────────────────────────────────────────────────── */
-* { transition-property: color, background-color, border-color, box-shadow, opacity; transition-duration: 150ms; }

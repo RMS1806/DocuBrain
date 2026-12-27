@@ -41,6 +41,10 @@ export const errorMessage = (body, fallback) => {
   return fallback;
 };
 
+/** What to tell the user. fetch() rejects with a TypeError only when the server can't be reached. */
+export const describe = (err) =>
+  err instanceof TypeError ? "Can't reach the server. Check your connection and try again." : err.message;
+
 const authenticate = async (path, options, fallback) => {
   const res = await fetch(`${API_BASE}${path}`, { method: 'POST', credentials: 'include', ...options });
   const body = await res.json().catch(() => ({}));
@@ -57,10 +61,9 @@ export const register = (email, password) =>
     body: JSON.stringify({ email, password }),
   }, 'Registration failed');
 
-export const logout = async () => {
-  try {
-    await fetch(`${API_BASE}/auth/logout`, { method: 'POST', credentials: 'include' });
-  } catch { /* offline: still sign out on this device */ }
+/** Signs out here at once; the server hears about it in the background, even if the page closes. */
+export const logout = () => {
+  fetch(`${API_BASE}/auth/logout`, { method: 'POST', credentials: 'include', keepalive: true }).catch(() => { /* offline */ });
   endSession();
 };
 

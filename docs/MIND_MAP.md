@@ -8,19 +8,30 @@ GitHub and VS Code (with a Mermaid extension) draw the diagrams below.
 mindmap
   root((DocuBrain))
     Screens - frontend/src
-      Login.jsx
-      Dashboard.jsx
+      App.jsx - which side of the cover you are on
+      Public.jsx - the cover, sign in, register
+        Tour.jsx - the rest of the landing page
+      Dashboard.jsx - index tabs, pages that turn
         useNotifications.js - live updates
-      DocumentList.jsx - upload and delete
+      DocumentList.jsx - upload, shelf, delete
+        Reader.jsx - the PDF as a book, or scrolling
+        PdfPage.jsx and pdf.js - draw its pages
       ChatInterface.jsx - ask questions
-      Quizzes.jsx - quizzes and flashcards
+      Quizzes.jsx - quizzes
+        Deck.jsx - flashcards to swipe
       Analytics.jsx
       Progress.jsx
       AiOps.jsx - admins only
+      Marbled paper
+        marble/recipes.js - file name to pattern
+        marble/engine.js - WebGL ink
+        marble/bath.js - pour, comb, stir
+        Marble.jsx and Notebook.jsx - use it in a page
+      ui.jsx and lib.js - shared pieces
       api.js - session and every request
     API - backend/app/api/v1
       auth - register, login, refresh, logout
-      documents - upload, list, delete
+      documents - upload, list, read, delete
       chat - sessions and streamed answers
       quiz - generate, open, attempt
       analytics and progress - stats

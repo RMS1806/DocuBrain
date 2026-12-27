@@ -1,434 +1,270 @@
-import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Brain, BookOpen, ChevronRight, ChevronLeft, CheckCircle2, XCircle,
-  Loader2, Plus, RefreshCw, RotateCcw, Award, List,
-} from 'lucide-react';
-import { apiJson } from './api';
+import { useState, useEffect, useMemo } from 'react';
+import { motion } from 'framer-motion';
+import { ArrowLeft, Check, ChevronRight, X } from 'lucide-react';
+import { apiJson, describe } from './api';
+import { bookTitle, EASE_OUT, isReady, plural, shortDate, useRemote } from './lib';
+import { Count, InkBead, PageHead, Problem, Refresh } from './ui';
+import { recipe, seededRandom } from './marble/recipes';
+import Deck from './Deck';
+import Marble from './Marble';
+import { Swatch } from './Notebook';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
+const quizTitle = (q) => q.quiz_type === 'flashcard' ? plural(q.item_count, 'flashcard') : plural(q.item_count, 'question');
 
-/* ─── Flashcard ─────────────────────────────────────────────────────────── */
-/* Rendered with key={item.id}, so each card starts on its front. */
-const FlashCard = ({ item, onNext, onPrev, onFinish, finishing, current, total }) => {
-  const [flipped, setFlipped] = useState(false);
-  const isLast = current === total;
+/** A sheet made of the visitor's own answers: a drop of colour for each right one, clear water for each wrong one. */
+const resultSheet = ({ breakdown }) => {
+  const rand = seededRandom(breakdown.map(r => `${r.item_id}${r.your_answer}`).join());
+  const rounds = Math.ceil(26 / breakdown.length);
+  const n = rounds * breakdown.length;
+  const steps = Array.from({ length: n }, (_, i) => ({
+    drop: true, x: ((i * 0.618 + rand() * 0.12) % 1) - 0.5, y: ((i * 0.381 + rand() * 0.2) % 1) - 0.5,
+    r: Math.sqrt(1.25 / n / Math.PI) * (0.85 + rand() * 0.4),
+    ink: breakdown[i % breakdown.length].is_correct ? [1, 2, 4, 5, 6][i % 5] : 0,
+  }));
+  return { palette: 'marigold', steps: [...steps, ...recipe('result', { pattern: 'gelgit', drops: 0 }).steps] };
+};
+
+const QuizResult = ({ result, items, onFinish }) => {
+  const sheet = useMemo(() => resultSheet(result), [result]);
+  const optionText = (i, answer) => answer == null ? 'Skipped' : `${OPTION_LETTERS[answer]}. ${items[i]?.options?.[answer] ?? ''}`;
   return (
-    <div className="flex flex-col items-center gap-6">
-      <p className="text-xs text-terracotta-600 font-bold font-mono">{current} / {total}</p>
-
-      <div className="w-full max-w-lg cursor-pointer" style={{ perspective: 900 }} onClick={() => setFlipped(f => !f)}>
-        <motion.div animate={{ rotateY: flipped ? 180 : 0 }} transition={{ duration: 0.45, ease: 'easeInOut' }}
-          style={{ transformStyle: 'preserve-3d', position: 'relative', minHeight: 200 }}>
-          <div className="glass rounded-2xl p-8 flex flex-col items-center justify-center text-center min-h-[200px]"
-            style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}>
-            <BookOpen className="w-6 h-6 text-terracotta-400 mb-3" />
-            <p className="text-terracotta-950 font-bold text-lg leading-relaxed">{item.content_front}</p>
-            <p className="text-xs text-terracotta-500 font-semibold mt-4">Tap to reveal answer</p>
-          </div>
-          <div className="glass rounded-2xl p-8 flex flex-col items-center justify-center text-center min-h-[200px] absolute inset-0"
-            style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden', transform: 'rotateY(180deg)', background: 'rgba(245,246,238,0.80)' }}>
-            <CheckCircle2 className="w-6 h-6 text-olive-600 mb-3" />
-            <p className="text-terracotta-950 text-base leading-relaxed font-semibold">{item.content_back}</p>
-          </div>
-        </motion.div>
+    <div className="mx-auto max-w-3xl">
+      <div className="relative isolate grid min-h-[340px] place-items-center overflow-hidden rounded-xl p-8">
+        <Marble sheet={sheet} state="pour" drift={0.7} play className="absolute inset-0 -z-10 h-full w-full" />
+        <div data-dry className="label px-12 py-8 text-center">
+          <p className="font-display text-6xl font-bold tracking-tight"><Count value={result.score_pct} format={v => `${Math.round(v)}%`} /></p>
+          <p className="mt-2 text-lg">{result.score} of {result.total} correct</p>
+        </div>
       </div>
+      <p className="mt-3 text-sm text-ink-soft">Each right answer dropped colour into this sheet. Each wrong one left clear water.</p>
 
-      <div className="flex items-center gap-4">
-        <button onClick={onPrev} disabled={current === 1} aria-label="Previous card"
-          className="p-2 rounded-xl glass glass-hover disabled:opacity-30 text-terracotta-600 transition-all">
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-        <button onClick={() => setFlipped(f => !f)}
-          className="px-5 py-2 rounded-xl bg-white/70 border border-terracotta-200 text-terracotta-800 text-sm font-bold hover:bg-white/90 transition-all">
-          {flipped ? 'Hide' : 'Reveal'}
-        </button>
-        <button onClick={onNext} disabled={isLast} aria-label="Next card"
-          className="p-2 rounded-xl glass glass-hover disabled:opacity-30 text-terracotta-600 transition-all">
-          <ChevronRight className="w-5 h-5" />
-        </button>
-      </div>
-
-      {isLast && (
-        <button onClick={onFinish} disabled={finishing}
-          className="px-5 py-2.5 rounded-xl bg-terracotta-600 hover:bg-terracotta-700 disabled:bg-terracotta-300 text-white font-bold text-sm flex items-center gap-2 transition-all shadow-md shadow-terracotta-200">
-          {finishing ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Finish review
-        </button>
-      )}
+      <h2 className="mt-12 text-2xl">Your answers</h2>
+      <ol className="mt-4 divide-y divide-line">
+        {result.breakdown.map((r, i) => (
+          <li key={r.item_id} className="flex gap-4 py-5">
+            <span className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full text-white ${r.is_correct ? 'bg-good' : 'bg-bad'}`}>
+              {r.is_correct ? <Check className="h-4 w-4" strokeWidth={3} /> : <X className="h-4 w-4" strokeWidth={3} />}
+              <span className="sr-only">{r.is_correct ? 'Right' : 'Wrong'}</span>
+            </span>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <p className="font-semibold">{r.question}</p>
+              {!r.is_correct && <p className="text-bad">You chose {optionText(i, r.your_answer)}</p>}
+              {!r.is_correct && <p className="font-semibold text-good">Correct answer: {optionText(i, r.correct_answer)}</p>}
+              {r.explanation && <p className="max-w-[68ch] text-ink-soft">{r.explanation}</p>}
+            </div>
+          </li>
+        ))}
+      </ol>
+      <button type="button" onClick={onFinish} className="btn mt-6">Back to quizzes</button>
     </div>
   );
 };
 
-/* ─── MCQ Result ─────────────────────────────────────────────────────────── */
-const MCQResult = ({ result, items, onFinish }) => {
-  const pct    = ((result.score / result.total) * 100).toFixed(0);
-  const passed = result.score / result.total >= 0.6;
+const MCQQuiz = ({ quiz, onFinish }) => {
+  const { items } = quiz;
+  const [{ current, forward, moved }, setPlace] = useState({ current: 0 });
+  const [answers, setAnswers] = useState({});
+  const [result, setResult]   = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError]     = useState('');
 
-  const optionText = (itemIdx, answerIdx) => {
-    if (answerIdx == null) return 'Skipped';
-    const opts = items[itemIdx]?.options;
-    if (!opts || answerIdx >= opts.length) return `Option ${answerIdx}`;
-    return `${OPTION_LETTERS[answerIdx]}. ${opts[answerIdx]}`;
-  };
-
-  return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5 max-w-lg mx-auto">
-      <div className={`glass rounded-2xl p-6 text-center border ${passed ? 'border-olive-300' : 'border-red-200'}`}>
-        <div className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-3 ${passed ? 'bg-olive-50' : 'bg-red-50'}`}>
-          {passed ? <Award className="w-7 h-7 text-olive-600" /> : <RotateCcw className="w-7 h-7 text-red-500" />}
-        </div>
-        <p className={`text-3xl font-black ${passed ? 'text-olive-700' : 'text-red-600'}`}>{pct}%</p>
-        <p className="text-terracotta-700 text-sm mt-1 font-semibold">{result.score} / {result.total} correct</p>
-      </div>
-
-      <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
-        {result.breakdown?.map((r, i) => (
-          <div key={i} className={`glass rounded-xl px-4 py-3 border ${r.is_correct ? 'border-olive-200' : 'border-red-200'}`}>
-            <div className="flex items-start gap-2.5">
-              {r.is_correct
-                ? <CheckCircle2 className="w-4 h-4 text-olive-600 mt-0.5 shrink-0" />
-                : <XCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
-              }
-              <div className="flex-1 min-w-0">
-                <p className="text-sm text-terracotta-950 font-bold">{r.question}</p>
-                {!r.is_correct && (
-                  <div className="mt-1 space-y-0.5">
-                    <p className="text-xs text-red-600 font-semibold">Your answer: <span className="font-bold">{optionText(i, r.your_answer)}</span></p>
-                    <p className="text-xs text-olive-700 font-semibold">Correct: <span className="font-bold">{optionText(i, r.correct_answer)}</span></p>
-                  </div>
-                )}
-                {r.explanation && (
-                  <p className="text-xs text-terracotta-600 mt-1 italic font-medium">{r.explanation}</p>
-                )}
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <button onClick={onFinish}
-        className="w-full py-2.5 rounded-xl bg-terracotta-600 hover:bg-terracotta-700 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-md shadow-terracotta-200">
-        <List className="w-4 h-4" /> Back to Quizzes
-      </button>
-    </motion.div>
-  );
-};
-
-/* ─── MCQ Quiz ──────────────────────────────────────────────────────────── */
-const MCQQuiz = ({ items, quizId, onFinish }) => {
-  const [current, setCurrent]     = useState(0);
-  const [answers, setAnswers]     = useState({});
-  const [submitted, setSubmitted] = useState(false);
-  const [result, setResult]       = useState(null);
-  const [loading, setLoading]     = useState(false);
-  const [error, setError]         = useState('');
+  if (result) return <QuizResult result={result} items={items} onFinish={onFinish} />;
 
   const item = items[current];
+  const selected = answers[item.id];
+  const answered = Object.keys(answers).length;
+  const go = (to) => setPlace({ current: to, forward: to > current, moved: true });
 
-  const handleAnswer = (optIdx) => {
-    if (submitted || answers[item.id] != null) return;
-    setAnswers(p => ({ ...p, [item.id]: optIdx }));
-  };
-
-  const handleSubmit = async () => {
+  const submit = async () => {
     setLoading(true);
     setError('');
     try {
-      const orderedAnswers = items.map(it => answers[it.id] ?? null);
-      setResult(await apiJson(`/quiz/${quizId}/attempt`, { method: 'POST', json: { answers: orderedAnswers } }));
-      setSubmitted(true);
+      setResult(await apiJson(`/quiz/${quiz.id}/attempt`, { method: 'POST', json: { answers: items.map(it => answers[it.id] ?? null) } }));
     } catch (e) {
-      setError(e.message);
+      setError(describe(e));
     } finally {
       setLoading(false);
     }
   };
 
-  if (submitted && result) {
-    return <MCQResult result={result} items={items} onFinish={onFinish} />;
-  }
-
-  const options  = item?.options ?? [];
-  const selected = answers[item?.id];
+  const choose = (e, i) => {
+    // The ink spreads from the pointer; from the letter when a key was pressed.
+    const box = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty('--x', e.detail ? `${e.clientX - box.left}px` : '32px');
+    e.currentTarget.style.setProperty('--y', e.detail ? `${e.clientY - box.top}px` : '50%');
+    setAnswers(p => ({ ...p, [item.id]: i }));
+  };
 
   return (
-    <div className="space-y-5 max-w-xl mx-auto">
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-terracotta-700 font-bold font-mono">{current + 1} / {items.length}</span>
-        <div className="flex-1 mx-4 h-1.5 bg-white/60 rounded-full overflow-hidden">
-          <motion.div animate={{ width: `${((current + 1) / items.length) * 100}%` }}
-            className="h-full bg-gradient-to-r from-terracotta-500 to-olive-500 rounded-full" />
-        </div>
-        <span className="text-xs text-terracotta-700 font-bold font-mono">{Object.keys(answers).length} answered</span>
+    <div className="mx-auto max-w-2xl">
+      <ol className="flex flex-wrap gap-2" aria-label="Questions">
+        {items.map((it, i) => (
+          <li key={it.id}>
+            <button type="button" onClick={() => go(i)} aria-label={`Question ${i + 1}${answers[it.id] != null ? ', answered' : ''}`} aria-current={i === current ? 'step' : undefined}
+              className={`grid h-9 w-9 place-items-center rounded-full text-sm font-bold tabular-nums transition-colors duration-200 aria-[current]:ring-2 aria-[current]:ring-ink aria-[current]:ring-offset-2 ${answers[it.id] != null ? 'bg-tone text-tone-on' : 'bg-wash text-ink-soft'}`}>{i + 1}</button>
+          </li>
+        ))}
+      </ol>
+
+      <div className="relative mt-9">
+        <motion.fieldset key={item.id} initial={!!moved && { opacity: 0, x: forward ? 48 : -48 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.32, ease: EASE_OUT }} className="w-full">
+          <legend className="font-display text-[1.625rem] font-semibold leading-snug text-pretty">{item.content_front}</legend>
+          <div role="group" aria-label="Answers" className="mt-7 space-y-3">
+            {(item.options ?? []).map((text, i) => (
+              <button key={i} type="button" aria-pressed={selected === i} onClick={e => choose(e, i)}
+                className="ink-fill relative isolate flex min-h-[60px] w-full items-center gap-4 overflow-hidden rounded-xl bg-tone-wash px-5 py-3.5 text-left font-semibold text-ink transition-transform duration-150 ease-out active:scale-[0.985]">
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white text-sm font-bold">{OPTION_LETTERS[i]}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+              </button>
+            ))}
+          </div>
+        </motion.fieldset>
       </div>
 
-      <div className="glass rounded-2xl p-6">
-        <p className="text-terracotta-950 font-bold text-base leading-relaxed">{item?.content_front}</p>
-      </div>
-
-      <div className="grid grid-cols-1 gap-2.5">
-        {options.map((text, idx) => {
-          const isSelected = selected === idx;
-          return (
-            <button key={idx} onClick={() => handleAnswer(idx)}
-              disabled={selected != null}
-              className={`w-full text-left px-4 py-3 rounded-xl border text-sm font-semibold transition-all ${
-                isSelected
-                  ? 'bg-terracotta-50 border-terracotta-400 text-terracotta-900 shadow-sm'
-                  : selected != null
-                    ? 'bg-white/30 border-terracotta-100 text-terracotta-500 cursor-not-allowed'
-                    : 'glass glass-hover border-terracotta-100 text-terracotta-900 hover:border-terracotta-300'
-              }`}>
-              <span className="inline-flex items-center gap-2.5">
-                <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center text-[10px] font-black shrink-0 ${
-                  isSelected ? 'border-terracotta-500 bg-terracotta-500 text-white' : 'border-terracotta-300 text-terracotta-500'
-                }`}>{OPTION_LETTERS[idx]}</span>
-                {text}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {error && <p className="text-red-700 text-xs bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-semibold">{error}</p>}
-
-      <div className="flex gap-3">
-        <button onClick={() => setCurrent(p => Math.max(0, p - 1))} disabled={current === 0}
-          className="p-2.5 rounded-xl glass glass-hover disabled:opacity-30 text-terracotta-600 transition-all">
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-        {current < items.length - 1 ? (
-          <button onClick={() => setCurrent(p => p + 1)} disabled={selected == null}
-            className="flex-1 py-2.5 rounded-xl bg-terracotta-600 hover:bg-terracotta-700 disabled:bg-terracotta-200 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-md shadow-terracotta-200">
-            Next <ChevronRight className="w-4 h-4" />
-          </button>
-        ) : (
-          <button onClick={handleSubmit} disabled={loading || Object.keys(answers).length < items.length}
-            className="flex-1 py-2.5 rounded-xl bg-terracotta-600 hover:bg-terracotta-700 disabled:bg-terracotta-200 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-md shadow-terracotta-200">
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Award className="w-4 h-4" />}
-            {loading ? 'Submitting…' : 'Submit Quiz'}
-          </button>
-        )}
+      <Problem className="mt-6">{error}</Problem>
+      <div className="mt-8 flex items-center gap-3">
+        <button type="button" onClick={() => go(current - 1)} disabled={current === 0} className="btn btn-line">Back</button>
+        {current < items.length - 1
+          ? <button type="button" onClick={() => go(current + 1)} disabled={selected == null} className="btn">Next question</button>
+          : <button type="button" onClick={submit} disabled={loading || answered < items.length} className="btn">{loading ? 'Marking your answers' : 'See my score'}</button>}
+        <p className="ml-auto tabular-nums text-ink-soft">{answered} of {items.length} answered</p>
       </div>
     </div>
   );
 };
 
-/* ─── Generate form ─────────────────────────────────────────────────────── */
-const GenerateForm = ({ documents, onGenerated }) => {
-  const [docId, setDocId]     = useState('');
+/** "Make 5 questions from Biology notes" */
+const GenerateForm = ({ documents, startWith, onGenerated }) => {
+  const readyDocs = documents.filter(isReady);
+  const [docId, setDocId]     = useState(startWith ?? '');
   const [type, setType]       = useState('quiz');
   const [count, setCount]     = useState(5);
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
-  const readyDocs = documents.filter(d => d.status === 'ready' || d.status === 'completed');
+  const chosen = readyDocs.find(d => d.id === Number(docId));
 
   const handleGenerate = async (e) => {
     e.preventDefault();
-    if (!docId) return;
     setLoading(true);
     setError('');
     try {
-      const quiz = await apiJson('/quiz/generate', {
+      onGenerated(await apiJson('/quiz/generate', {
         method: 'POST',
         json: { document_id: Number(docId), quiz_type: type, count: Number(count) },
-      });
-      onGenerated(quiz);
+      }));
     } catch (err) {
-      setError(err.message);
-    } finally {
+      setError(describe(err));
       setLoading(false);
     }
   };
 
-  const sel = 'w-full bg-white/90 border border-terracotta-200 rounded-xl py-2.5 px-4 text-sm text-terracotta-950 font-semibold focus:outline-none focus:border-terracotta-500 focus:ring-2 focus:ring-terracotta-100 transition-all appearance-none';
+  if (!readyDocs.length) return (
+    <p className="max-w-[52ch] text-lg text-ink-soft">Quizzes are written from your documents. Add a PDF, and once it has been read you can make one here.</p>
+  );
 
+  const blank = 'ml-2 h-14 rounded-lg bg-white px-3 font-display text-[1.375rem] font-semibold text-ink md:text-[1.625rem]';
   return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
-      className="glass rounded-2xl p-6 max-w-md">
-      <div className="flex items-center gap-3 mb-5">
-        <div className="w-10 h-10 rounded-xl bg-terracotta-50 border border-terracotta-200 flex items-center justify-center">
-          <Brain className="w-5 h-5 text-terracotta-600" />
-        </div>
-        <div>
-          <h3 className="font-bold text-terracotta-950 text-sm">Generate Quiz</h3>
-          <p className="text-terracotta-600 text-xs font-medium">AI creates questions from your document</p>
-        </div>
+    <form onSubmit={handleGenerate} className="rounded-xl bg-tone p-6 text-tone-on md:p-9" style={{ '--focus': '#171a3d' }}>
+      <fieldset disabled={loading} className="flex min-w-0 flex-wrap items-center gap-y-3 font-display text-[1.375rem] font-semibold leading-relaxed md:text-[1.75rem]">
+        <span>Make</span>
+        <input aria-label="How many, from 3 to 30" type="number" required min="3" max="30" value={count} onChange={e => setCount(e.target.value)} className={`${blank} w-20`} />
+        <select aria-label="Type" value={type} onChange={e => setType(e.target.value)} className={blank}>
+          <option value="quiz">questions</option>
+          <option value="flashcard">flashcards</option>
+        </select>
+        <span className="ml-2">from</span>
+        <select aria-label="Document" required value={docId} onChange={e => setDocId(e.target.value)} className={`${blank} min-w-0 max-w-full flex-1 basis-52 truncate md:min-w-[16rem]`}>
+          <option value="">choose a document</option>
+          {readyDocs.map(d => <option key={d.id} value={d.id}>{bookTitle(d.filename)}</option>)}
+        </select>
+      </fieldset>
+      <Problem className="mt-5">{error}</Problem>
+      <div className="mt-7 flex min-h-[48px] items-center gap-4">
+        {loading
+          ? <p role="status" className="flex items-center gap-4 font-semibold"><InkBead className="h-12 w-12" palette="indigo" /> Reading {bookTitle(chosen?.filename ?? '')} and writing {type === 'quiz' ? 'questions' : 'cards'}. This takes 10 to 20 seconds.</p>
+          : <button type="submit" className="btn">{type === 'quiz' ? 'Make the quiz' : 'Make the cards'}</button>}
       </div>
-
-      {readyDocs.length === 0 ? (
-        <p className="text-terracotta-700 text-sm text-center py-4 font-semibold">No processed documents yet. Upload a PDF and wait for it to be ready.</p>
-      ) : (
-        <form onSubmit={handleGenerate} className="space-y-4">
-          <div>
-            <label className="block text-xs font-bold text-terracotta-800 uppercase tracking-wider mb-1.5">Document</label>
-            <select required value={docId} onChange={e => setDocId(e.target.value)} className={sel}>
-              <option value="">Select a document…</option>
-              {readyDocs.map(d => <option key={d.id} value={d.id}>{d.filename}</option>)}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-terracotta-800 uppercase tracking-wider mb-1.5">Type</label>
-              <select value={type} onChange={e => setType(e.target.value)} className={sel}>
-                <option value="quiz">MCQ Quiz</option>
-                <option value="flashcard">Flashcards</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-terracotta-800 uppercase tracking-wider mb-1.5">Count (3–30)</label>
-              <input type="number" required min="3" max="30" value={count} onChange={e => setCount(e.target.value)} className={sel} />
-            </div>
-          </div>
-          {error && <p className="text-red-700 text-xs bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-semibold">{error}</p>}
-          <button type="submit" disabled={loading || !docId}
-            className="w-full py-2.5 rounded-xl bg-terracotta-600 hover:bg-terracotta-700 disabled:bg-terracotta-200 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-md shadow-terracotta-200">
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-            {loading ? 'Generating… (10–20s)' : 'Generate'}
-          </button>
-        </form>
-      )}
-    </motion.div>
+    </form>
   );
 };
 
-/* ─── Main ──────────────────────────────────────────────────────────────── */
-export default function Quizzes({ documents }) {
-  const [quizList, setQuizList]       = useState([]);
-  const [loadingList, setLoadList]    = useState(true);
+export default function Quizzes({ documents, startWith }) {
+  const { data: quizList, error: listError, reload } = useRemote('/quiz');
   const [activeQuiz, setActiveQuiz]   = useState(null);
   const [loadingQuiz, setLoadingQuiz] = useState(null);  // id of the quiz being opened
   const [finishing, setFinishing]     = useState(false);
   const [error, setError]             = useState('');
-  const [cardIndex, setCardIndex]     = useState(0);
-  const [view, setView]               = useState('list');
 
-  const fetchList = async () => {
-    setLoadList(true);
-    setError('');
-    try { setQuizList(await apiJson('/quiz')); }
-    catch (err) { setError(err instanceof TypeError ? "Can't reach the server." : err.message); }
-    finally { setLoadList(false); }
-  };
-  useEffect(() => { fetchList(); }, []);
+  useEffect(() => { document.getElementById('page')?.firstChild.scrollTo(0, 0); }, [activeQuiz]);
 
   const openQuiz = async (id) => {
     if (loadingQuiz) return;
     setLoadingQuiz(id);
     setError('');
-    try {
-      const quiz = await apiJson(`/quiz/${id}`);
-      setActiveQuiz(quiz);
-      setCardIndex(0);
-      setView('play');
-    } catch (err) { setError(err.message); }
+    try { setActiveQuiz(await apiJson(`/quiz/${id}`)); }
+    catch (err) { setError(describe(err)); }
     finally { setLoadingQuiz(null); }
   };
 
-  const handleGenerated = (quiz) => {
-    setQuizList(p => [quiz, ...p]);
-    setActiveQuiz(quiz);
-    setCardIndex(0);
-    setView('play');
-  };
-
-  const handleFinish = () => { setActiveQuiz(null); setView('list'); fetchList(); };
+  const close = () => { setActiveQuiz(null); setError(''); reload(); };
 
   const finishReview = async () => {
     setFinishing(true);
     setError('');
     try {
       await apiJson(`/quiz/${activeQuiz.id}/attempt`, { method: 'POST', json: { answers: [] } });
-      handleFinish();
-    } catch (err) { setError(err.message); }
+      close();
+    } catch (err) { setError(describe(err)); }
     finally { setFinishing(false); }
   };
 
-  const docName = (id) => documents.find(d => d.id === id)?.filename ?? `Doc #${id}`;
-  const items   = activeQuiz?.items ?? [];
-  const isFlash = activeQuiz?.quiz_type === 'flashcard';
+  const docName = (id) => documents.find(d => d.id === id)?.filename ?? `Document ${id}`;
+
+  if (activeQuiz) return (
+    <div className="mx-auto max-w-6xl px-5 pb-20 pt-6 md:px-12 md:pt-8">
+      <div className="mb-10 flex min-h-[44px] items-center gap-4 pr-14">
+        <button type="button" onClick={close} aria-label="Back to all quizzes" className="btn btn-quiet btn-icon -ml-3"><ArrowLeft className="h-5 w-5" /></button>
+        <Swatch name={docName(activeQuiz.document_id)} className="h-9 w-7" />
+        <h1 className="min-w-0 truncate text-xl !leading-normal">{bookTitle(docName(activeQuiz.document_id))}</h1>
+      </div>
+      <Problem className="mb-6">{error}</Problem>
+      {activeQuiz.quiz_type === 'flashcard'
+        ? <div className="overflow-hidden rounded-xl bg-tone px-5 py-10 md:py-14"><div className="tone-documents"><Deck items={activeQuiz.items} keys onEnd={
+            <div className="mt-6 text-center"><button type="button" onClick={finishReview} disabled={finishing} className="btn">{finishing ? 'Saving' : 'Finish review'}</button></div>} /></div></div>
+        : <MCQQuiz quiz={activeQuiz} onFinish={close} />}
+    </div>
+  );
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-black text-terracotta-950">Quizzes</h2>
-          <p className="text-terracotta-700 text-sm mt-0.5 font-medium">Test your understanding with AI-generated questions</p>
-        </div>
-        <div className="flex gap-2">
-          {view === 'play' && (
-            <button onClick={() => { setActiveQuiz(null); setView('list'); }}
-              className="flex items-center gap-2 px-3 py-2 rounded-xl glass glass-hover text-terracotta-700 text-xs font-bold transition-all">
-              <List className="w-3.5 h-3.5" /> All Quizzes
-            </button>
-          )}
-          <button aria-label="Refresh" onClick={fetchList} className="p-2 rounded-xl glass glass-hover text-terracotta-600 hover:text-terracotta-900 transition-all">
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
+    <div className="mx-auto max-w-6xl px-5 pb-16 pt-6 md:px-12 md:pt-8">
+      <PageHead title="Quizzes"><Refresh onClick={reload} /></PageHead>
+      <GenerateForm key={startWith} documents={documents} startWith={startWith} onGenerated={setActiveQuiz} />
+      <Problem className="mt-5" onRetry={listError ? reload : undefined}>{error || listError}</Problem>
 
-      {error && <p role="alert" className="text-red-700 text-xs bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-semibold">{error}</p>}
-
-      <AnimatePresence mode="wait">
-        {view === 'list' && (
-          <motion.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-6">
-            <GenerateForm documents={documents} onGenerated={handleGenerated} />
-            {loadingList ? (
-              <div className="flex items-center justify-center h-32 gap-2">
-                <Loader2 className="w-5 h-5 text-terracotta-500 animate-spin" />
-                <span className="text-terracotta-700 text-sm font-semibold">Loading quizzes…</span>
-              </div>
-            ) : quizList.length === 0 ? (
-              <div className="glass rounded-2xl p-12 flex flex-col items-center gap-3 text-center border-2 border-dashed border-terracotta-200/60">
-                <Brain className="w-8 h-8 text-terracotta-300" />
-                <p className="text-terracotta-900 text-sm font-bold">No quizzes yet</p>
-                <p className="text-terracotta-600 text-xs font-medium">Generate your first quiz above</p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <p className="text-xs font-bold text-terracotta-700 uppercase tracking-wider">
-                  {quizList.length} quiz{quizList.length !== 1 ? 'zes' : ''}
-                </p>
-                {quizList.map((q, i) => (
-                  <motion.div key={q.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: i * 0.04 }}
-                    onClick={() => openQuiz(q.id)}
-                    className="glass glass-hover rounded-xl px-4 py-3.5 flex items-center gap-4 cursor-pointer group transition-all">
-                    <div className="w-9 h-9 rounded-lg bg-terracotta-50 border border-terracotta-200 flex items-center justify-center shrink-0">
-                      {q.quiz_type === 'flashcard' ? <BookOpen className="w-4 h-4 text-olive-600" /> : <Brain className="w-4 h-4 text-terracotta-600" />}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-bold text-terracotta-950">
-                        {q.quiz_type === 'flashcard' ? 'Flashcard Set' : 'MCQ Quiz'} #{q.id}
-                      </p>
-                      <p className="text-[11px] text-terracotta-600 mt-0.5 font-semibold truncate">
-                        {q.item_count ?? '?'} items · {docName(q.document_id)}
-                      </p>
-                    </div>
-                    {loadingQuiz === q.id
-                      ? <Loader2 className="w-4 h-4 text-terracotta-400 animate-spin shrink-0" />
-                      : <ChevronRight className="w-4 h-4 text-terracotta-400 group-hover:text-terracotta-800 transition-colors shrink-0" />
-                    }
-                  </motion.div>
-                ))}
-              </div>
-            )}
-          </motion.div>
-        )}
-
-        {view === 'play' && activeQuiz && (
-          <motion.div key="play" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-            {isFlash
-              ? <FlashCard key={items[cardIndex].id} item={items[cardIndex]} current={cardIndex + 1} total={items.length}
-                  onFinish={finishReview} finishing={finishing}
-                  onNext={() => setCardIndex(p => Math.min(items.length - 1, p + 1))}
-                  onPrev={() => setCardIndex(p => Math.max(0, p - 1))} />
-              : <MCQQuiz items={items} quizId={activeQuiz.id} onFinish={handleFinish} />
-            }
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {!quizList ? !listError && (
+        <div className="mt-12 space-y-3" aria-label="Loading quizzes">{[0, 1, 2].map(i => <div key={i} className="skeleton h-[72px]" />)}</div>
+      ) : quizList.length > 0 && (
+        <>
+          <h2 className="mt-12 text-2xl">Made so far</h2>
+          <ul className="mt-3 divide-y divide-line">
+            {quizList.map(q => (
+              <li key={q.id}>
+                <button type="button" onClick={() => openQuiz(q.id)} aria-busy={loadingQuiz === q.id}
+                  className="group flex min-h-[76px] w-full items-center gap-5 rounded-lg py-3 text-left">
+                  <Swatch name={docName(q.document_id)} className="h-12 w-9 transition-transform duration-300 ease-out group-hover:-rotate-6 group-hover:scale-110" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-display text-lg font-semibold">{bookTitle(docName(q.document_id))}</span>
+                    <span className="block text-ink-soft">{quizTitle(q)}, made {shortDate(q.created_at)}</span>
+                  </span>
+                  {loadingQuiz === q.id ? <InkBead className="h-7 w-7" palette="marigold" />
+                    : <ChevronRight className="h-5 w-5 shrink-0 text-ink-faint transition-transform duration-300 ease-out group-hover:translate-x-1 group-hover:text-ink" />}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }
