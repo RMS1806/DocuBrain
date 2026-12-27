@@ -25,9 +25,3 @@ class ChatMessageResponse(BaseModel):
 
 class SendMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=4000)
-
-
-class SendMessageResponse(BaseModel):
-    message: ChatMessageResponse
-    ai_message: ChatMessageResponse
-    sources: List[str] = []
