@@ -24,4 +24,6 @@ echo "🚀 Starting DocuBrain API on port ${APP_PORT}..."
 exec uvicorn app.main:app \
     --host 0.0.0.0 \
     --port "${APP_PORT}" \
-    --workers 1
+    --workers 1 \
+    --ws-max-size 65536 \
+    --no-server-header

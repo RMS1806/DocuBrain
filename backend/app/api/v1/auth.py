@@ -3,7 +3,8 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.core.dependencies import get_current_user
+from app.core.dependencies import client_ip, get_current_user, own_site_only
+from app.core.rate_limiter import count_sign_in, limit_sign_ups, sign_in_succeeded
 from app.core.rbac import permissions_of, role_of
 from app.database import get_db
 from app.models import User
@@ -11,7 +12,7 @@ from app.schemas.auth import Token, UserCreate
 from app.schemas.ops import Me
 from app.services import audit_service, auth_service
 
-router = APIRouter(prefix="/auth", tags=["auth"])
+router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(own_site_only)])
 
 _REFRESH_COOKIE = "refresh_token"
 _REFRESH_MAX_AGE = settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60
@@ -25,7 +26,7 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
     - samesite       : "none" for cross-origin prod; "lax" for same-origin dev
     - path="/auth"   : browser only sends this cookie to /auth/* routes
     """
-    is_prod = settings.ENVIRONMENT == "production"
+    is_prod = settings.is_production
     response.set_cookie(
         key=_REFRESH_COOKIE,
         value=token,
@@ -37,10 +38,6 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
     )
 
 
-def _client_ip(request: Request) -> str | None:
-    return request.client.host if request.client else None
-
-
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
 async def register(
     request: Request,
@@ -48,6 +45,7 @@ async def register(
     response: Response,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(limit_sign_ups),
 ):
     access_token, refresh_token, user_id = await auth_service.register_user(
         db, user.email, user.password
@@ -58,7 +56,7 @@ async def register(
         user_id=user_id,
         action=audit_service.Action.AUTH_LOGIN,
         metadata={"event": "register"},
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
     )
     return {"access_token": access_token, "token_type": "bearer"}
 
@@ -71,15 +69,17 @@ async def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db),
 ):
+    counters = await count_sign_in(request, form_data.username)
     access_token, refresh_token, user_id = await auth_service.login_user(
         db, form_data.username, form_data.password
     )
+    await sign_in_succeeded(counters)
     _set_refresh_cookie(response, refresh_token)
     background_tasks.add_task(
         audit_service.log,
         user_id=user_id,
         action=audit_service.Action.AUTH_LOGIN,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
     )
     return {"access_token": access_token, "token_type": "bearer"}
 
@@ -132,11 +132,11 @@ async def logout(request: Request, response: Response, background_tasks: Backgro
                 audit_service.log,
                 user_id=user_id,
                 action=audit_service.Action.AUTH_LOGOUT,
-                ip_address=_client_ip(request),
+                ip_address=client_ip(request),
             )
     # Must repeat the attributes it was set with: browsers ignore a cross-site cookie
     # change that isn't SameSite=None; Secure.
-    is_prod = settings.ENVIRONMENT == "production"
+    is_prod = settings.is_production
     response.delete_cookie(
         _REFRESH_COOKIE,
         path="/auth",

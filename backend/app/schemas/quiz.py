@@ -2,11 +2,11 @@ from typing import Annotated, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.common import UTCDateTime
+from app.schemas.common import RowId, UTCDateTime
 
 
 class QuizGenerateRequest(BaseModel):
-    document_id: int
+    document_id: RowId
     quiz_type: Literal["quiz", "flashcard"] = "quiz"
     count: int = Field(default=10, ge=3, le=30, description="Number of questions/cards to generate")
 
@@ -51,7 +51,7 @@ class QuizAttemptRequest(BaseModel):
     Submit answers for a quiz. Each element is the 0-based option index the user picked.
     Send null for a skipped question. For flashcard reviews, send an empty list.
     """
-    answers: List[Optional[Annotated[int, Field(ge=0, le=3)]]] = Field(default_factory=list)
+    answers: List[Optional[Annotated[int, Field(ge=0, le=3)]]] = Field(default_factory=list, max_length=30)
 
 
 class AttemptBreakdownItem(BaseModel):

@@ -12,7 +12,6 @@ Enterprise-grade async SQLAlchemy 2.0 setup — hardened for cloud deployment.
 
 import asyncio
 import logging
-import ssl
 import uuid
 from collections.abc import AsyncIterator
 
@@ -26,6 +25,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.config import settings
+from app.core.tls import database_ca, database_ssl_context
 
 logger = logging.getLogger(__name__)
 
@@ -58,20 +58,18 @@ SYNC_DATABASE_URL: str = (settings.SYNC_DATABASE_URL or _RAW_DB_URL).replace(
 # OSError: [Errno 101] Network is unreachable.
 #
 # We detect "is this a cloud URL?" by checking if the host is NOT a local alias.
+def _host(url: str) -> str:
+    return url.split("@")[-1].split("/")[0].split(":")[0].lower()
+
+
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "db", "postgres", "host.docker.internal", "pgbouncer"}
-_parsed_host = _RAW_DB_URL.split("@")[-1].split("/")[0].split(":")[0].lower()
+_parsed_host = _host(_RAW_DB_URL)
 _is_cloud = _parsed_host not in _LOCAL_HOSTS
 
 if _is_cloud:
     logger.info("☁️  Cloud host detected (%s) — enabling SSL for all connections.", _parsed_host)
-    # Create a permissive SSL context (Supabase uses self-managed certs).
-    # For stricter verification, provide a CA bundle via SSL_CA_CERT env var.
-    _ssl_context = ssl.create_default_context()
-    _ssl_context.check_hostname = False
-    _ssl_context.verify_mode = ssl.CERT_NONE
-
     _async_connect_args = {
-        "ssl": _ssl_context,
+        "ssl": database_ssl_context(_parsed_host),
         # PgBouncer (transaction mode) routes each transaction to a potentially
         # different real Postgres connection. asyncpg's prepared-statement cache
         # is per-connection, so a statement prepared on connection A doesn't exist
@@ -79,8 +77,9 @@ if _is_cloud:
         # prevents "prepared statement does not exist" errors.
         "statement_cache_size": 0,
     }
-    _sync_connect_args = {
-        "sslmode": "require",
+    sync_connect_args = {
+        "sslmode": "verify-full",
+        "sslrootcert": database_ca(_host(SYNC_DATABASE_URL)),
         "connect_timeout": 15,
     }
 else:
@@ -90,7 +89,7 @@ else:
         # production (where PgBouncer is always in front of Postgres).
         "statement_cache_size": 0,
     }
-    _sync_connect_args = {"connect_timeout": 10}
+    sync_connect_args = {"connect_timeout": 10}
 
 
 # SQLAlchemy still *names* the statements it prepares (__asyncpg_stmt_1__, …), and those
@@ -166,7 +165,10 @@ replica_engine = (
         pool_recycle=300,
         pool_timeout=30,
         echo=False,
-        connect_args=_async_connect_args,
+        connect_args={
+            **_async_connect_args,
+            **({"ssl": database_ssl_context(_host(ASYNC_REPLICA_URL))} if _is_cloud else {}),
+        },
     )
     if _using_replica
     else async_engine
@@ -187,7 +189,7 @@ sync_engine = create_engine(
     pool_size=3,              # Workers have low concurrency — 3 is sufficient on free tier
     max_overflow=5,
     pool_recycle=300,
-    connect_args=_sync_connect_args,
+    connect_args=sync_connect_args,
 )
 
 SessionLocal = sessionmaker(
@@ -228,7 +230,7 @@ async def wait_for_db(max_retries: int = 12, initial_delay: float = 2.0) -> None
             conn = await asyncpg.connect(
                 dsn=probe_dsn,
                 timeout=15,
-                ssl="require" if _is_cloud else None,
+                ssl=_async_connect_args.get("ssl"),
             )
             version = await conn.fetchval("SELECT version()")
             await conn.close()

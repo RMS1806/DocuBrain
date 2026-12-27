@@ -8,6 +8,7 @@ from app.database import get_db, get_read_db
 from app.infrastructure.redis_client import get_redis
 from app.models import User
 from app.repositories import ops_repository
+from app.schemas.common import RowId
 from app.schemas.ops import Incident, OpsOverview
 from app.services import audit_service, llm_router, telemetry
 from app.services.aiops_service import SLO_TARGET
@@ -57,7 +58,7 @@ async def overview(
 
 @router.post("/incidents/{incident_id}/resolve", response_model=Incident)
 async def resolve_incident(
-    incident_id: int,
+    incident_id: RowId,
     background_tasks: BackgroundTasks,
     current_user: User = Depends(require_permission("ops:manage")),
     db: AsyncSession = Depends(get_db),

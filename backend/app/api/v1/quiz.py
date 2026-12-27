@@ -3,9 +3,11 @@ from typing import List
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.rate_limiter import quiz_rate_limit
 from app.core.rbac import require_permission
 from app.database import get_db
 from app.models import User
+from app.schemas.common import RowId
 from app.schemas.quiz import (
     QuizAttemptRequest,
     QuizAttemptResponse,
@@ -23,6 +25,7 @@ async def generate_quiz(
     body: QuizGenerateRequest,
     current_user: User = Depends(require_permission("quiz:use")),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(quiz_rate_limit),
 ):
     """
     Generate a quiz or flashcard set from a document using Gemini AI.
@@ -45,7 +48,7 @@ async def list_quizzes(
 
 @router.get("/{quiz_id}", response_model=QuizResponse)
 async def get_quiz(
-    quiz_id: int,
+    quiz_id: RowId,
     current_user: User = Depends(require_permission("quiz:use")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -55,7 +58,7 @@ async def get_quiz(
 
 @router.post("/{quiz_id}/attempt", response_model=QuizAttemptResponse, status_code=201)
 async def submit_attempt(
-    quiz_id: int,
+    quiz_id: RowId,
     body: QuizAttemptRequest,
     current_user: User = Depends(require_permission("quiz:use")),
     db: AsyncSession = Depends(get_db),

@@ -102,7 +102,8 @@ AWS_REGION=${aws_region}
 S3_ENDPOINT=
 
 # CORS — update after DNS is configured
-CORS_ALLOWED_ORIGINS=https://${project_name}.yourdomain.com,http://localhost:5173
+CORS_ALLOWED_ORIGINS=https://${project_name}.yourdomain.com
+HTTP_BIND=0.0.0.0
 ENVFILE
 
 chmod 600 .env   # only root can read — contains secrets
