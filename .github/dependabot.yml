@@ -1,18 +1,33 @@
-# Opens one pull request a week per area with newer versions, so fixes don't pile up again.
+# Once a month, one pull request per area with patch releases only (1.2.3 to 1.2.4). Bigger
+# steps often need code changes, so those are made by hand. These limits don't hold back
+# security fixes, which GitHub proposes once Dependabot alerts are switched on in the
+# repository's settings; until then the weekly check in workflows/security.yml reports them.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /frontend
-    schedule: { interval: weekly }
-    groups: { frontend: { patterns: ["*"], update-types: [minor, patch] } }
+    schedule: { interval: monthly }
+    groups: { frontend: { patterns: ["*"] } }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: pip
     directory: /backend
-    schedule: { interval: weekly }
-    groups: { backend: { patterns: ["*"], update-types: [minor, patch] } }
+    schedule: { interval: monthly }
+    groups: { backend: { patterns: ["*"] } }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
     groups: { actions: { patterns: ["*"] } }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: docker
     directories: [/backend, /frontend]
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
