@@ -1,5 +1,5 @@
 # Test and development dependencies — never installed in production Docker image
-pytest==8.4.2
-pytest-asyncio==1.2.0    # async tests and fixtures sharing one event loop (see pytest.ini)
+pytest==9.0.3
+pytest-asyncio==1.3.0    # async tests and fixtures sharing one event loop (see pytest.ini)
 httpx==0.28.1            # async HTTP client for testing FastAPI (google-genai needs >=0.28.1)
 ruff==0.4.10             # linter + formatter (mirrors CI lint job exactly)
