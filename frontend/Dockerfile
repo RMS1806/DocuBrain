@@ -2,7 +2,7 @@
 #   docker compose uses the `dev` target; a plain `docker build` gives the production image.
 
 # ── Dependencies ───────────────────────────────────────────────────────────────
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 # Cached unless package.json changes.
 COPY package*.json ./
