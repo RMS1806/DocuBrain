@@ -7,12 +7,12 @@
 fastapi==0.169.0
 starlette==1.11.2                   # FastAPI's core; pinned because its security fixes matter
 uvicorn==0.38.0
-python-multipart==0.0.32            # Required for FastAPI UploadFile
+python-multipart==0.0.37            # Required for FastAPI UploadFile
 
 # ── Database ──────────────────────────────────────────────────────────────────
-sqlalchemy==2.0.51                  # ORM (async + sync engines)
+sqlalchemy==2.0.59                  # ORM (async + sync engines)
 asyncpg==0.31.0                     # Async Postgres driver (FastAPI)
-psycopg2-binary==2.9.12             # Sync Postgres driver (Celery worker)
+psycopg2-binary==2.9.13             # Sync Postgres driver (Celery worker)
 alembic==1.18.5                     # Database schema migrations
 
 # ── Caching & Task Queue ─────────────────────────────────────────────────────
@@ -37,7 +37,7 @@ python-magic==0.4.27                # MIME type detection (file upload security)
 
 # ── Validation ────────────────────────────────────────────────────────────────
 email-validator==2.3.0              # Pydantic EmailStr support
-pydantic==2.13.4                    # Already a FastAPI dep, pinned for clarity
+pydantic==2.13.5                    # Already a FastAPI dep, pinned for clarity
 
 # ── Observability ─────────────────────────────────────────────────────────────
 prometheus-client==0.25.0           # Exposes /metrics in Prometheus text format
