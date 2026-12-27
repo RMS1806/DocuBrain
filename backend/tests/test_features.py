@@ -9,6 +9,7 @@ import uuid
 
 import pytest
 from httpx import AsyncClient
+from minio.error import S3Error
 from pypdf import PdfWriter
 
 from app.core.circuit_breaker import CircuitBreaker, CircuitOpenError
@@ -52,6 +53,7 @@ def storage(monkeypatch) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     monkeypatch.setattr(document_service, "upload_bytes_to_s3", lambda c, b, key, data, t: files.update({key: data}))
     monkeypatch.setattr(document_service, "delete_from_s3", lambda c, b, key: files.pop(key, None))
+    monkeypatch.setattr(document_service, "download_bytes_from_s3", lambda c, b, key: files[key])
     monkeypatch.setattr(worker, "download_bytes_from_s3", lambda c, b, key: files[key])
     monkeypatch.setattr(quiz_service, "download_bytes_from_s3", lambda c, b, key: files[key])
     monkeypatch.setattr(worker.process_document_task, "apply_async", lambda *a, **k: None)
@@ -94,6 +96,26 @@ async def test_document_lifecycle(client, auth_headers, storage, vectors):
     assert (await client.delete(f"/documents/{doc_id}", headers=auth_headers)).status_code == 200
     assert (await client.get("/documents/", headers=auth_headers)).json() == []
     assert not vectors and not storage
+
+
+async def test_the_original_pdf_can_be_read_back(client, auth_headers, storage, monkeypatch):
+    pdf = make_pdf("Mitochondria make ATP")
+    doc_id = (await upload(client, auth_headers, pdf)).json()["id"]
+    resp = await client.get(f"/documents/{doc_id}/file", headers=auth_headers)
+    assert (resp.status_code, resp.content) == (200, pdf)
+    assert resp.headers["content-type"] == "application/pdf" and "no-store" in resp.headers["cache-control"]
+    assert (await client.get(f"/documents/{doc_id}/file")).status_code == 401
+
+    def missing(*_):
+        raise S3Error(response=None, code="NoSuchKey", message="gone", resource=None, request_id=None, host_id=None)
+
+    # Files that are gone must not make the app think storage is down.
+    breaker = CircuitBreaker("s3-test", failure_threshold=2, recovery_timeout=60)
+    monkeypatch.setattr(document_service, "s3_breaker", breaker)
+    monkeypatch.setattr(document_service, "download_bytes_from_s3", missing)
+    for _ in range(3):
+        resp = await client.get(f"/documents/{doc_id}/file", headers=auth_headers)
+        assert resp.status_code == 404 and "Upload it again" in resp.json()["detail"]
 
 
 @pytest.mark.parametrize(("content", "reason"), [
@@ -236,6 +258,7 @@ async def test_users_cannot_see_each_others_data(client, auth_headers, storage):
     other = await client.post("/auth/register", json={"email": f"o-{uuid.uuid4().hex[:8]}@example.com", "password": "Test1234!"})
     client.cookies.clear()
     headers = {"Authorization": f"Bearer {other.json()['access_token']}"}
+    assert (await client.get(f"/documents/{doc_id}/file", headers=headers)).status_code == 404
     assert (await client.delete(f"/documents/{doc_id}", headers=headers)).status_code == 404
     assert (await client.get(f"/chat/sessions/{session['id']}", headers=headers)).status_code == 404
     body = {"document_id": doc_id, "quiz_type": "quiz", "count": 3}

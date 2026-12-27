@@ -1,5 +1,5 @@
 import magic
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 
@@ -66,6 +66,17 @@ async def list_documents(
     db: AsyncSession = Depends(get_db),
 ):
     return await document_service.list_documents(db, current_user, skip, limit)
+
+
+@router.get("/documents/{doc_id}/file", response_class=Response)
+async def get_document_file(
+    doc_id: int,
+    current_user: User = Depends(require_permission("documents:read")),
+    db: AsyncSession = Depends(get_db),
+):
+    content = await document_service.read_file(db, doc_id, current_user)
+    # no-store: a private file must not stay behind in the cache of a shared computer.
+    return Response(content, media_type="application/pdf", headers={"Cache-Control": "private, no-store"})
 
 
 @router.delete("/documents/{doc_id}")
