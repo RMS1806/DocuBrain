@@ -3,7 +3,7 @@
 # ── Stage 1: Dependency installer ──────────────────────────────────────────────
 # Separate stage so requirements are cached independently of app code changes.
 # Alpine rather than Debian: far fewer system packages, so far fewer holes to patch.
-FROM python:3.11-alpine AS builder
+FROM python:3.15-alpine AS builder
 
 WORKDIR /build
 
@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir --only-binary :all: --prefix=/install -r requirem
 
 
 # ── Stage 2: Runtime image ─────────────────────────────────────────────────────
-FROM python:3.11-alpine AS runtime
+FROM python:3.15-alpine AS runtime
 
 # Security updates first, then libmagic, which recognises PDFs by their contents
 RUN apk upgrade --no-cache && apk add --no-cache libmagic
