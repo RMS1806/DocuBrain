@@ -1,156 +1,88 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { FileText, Brain, MessageSquare, TrendingUp, BookOpen, Loader2, RefreshCw } from 'lucide-react';
-import { apiJson } from './api';
+import { bookTitle, EASE_OUT, plural, useRemote } from './lib';
+import { Count, PageHead, Problem, Refresh } from './ui';
+import Marble from './Marble';
 
-const STAT_CARDS = [
-  { key: 'documents_uploaded', label: 'Documents',     icon: FileText,      bg: 'bg-terracotta-50', ic: 'text-terracotta-600', border: 'border-terracotta-200' },
-  { key: 'quizzes_generated',  label: 'Quizzes',       icon: Brain,         bg: 'bg-olive-50',      ic: 'text-olive-700',      border: 'border-olive-200'      },
-  { key: 'chat_messages_sent', label: 'Chat Messages', icon: MessageSquare, bg: 'bg-mustard-50',    ic: 'text-mustard-700',    border: 'border-mustard-200'    },
-];
+// Weeks start Monday 00:00 UTC; in local time that is Sunday west of Greenwich.
+const weekOf = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const pct = (v) => `${Math.round(v)}%`;
 
-const StatCard = ({ label, value, icon: Icon, bg, ic, border, i }) => (
-  <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.07 }}
-    className="glass glass-hover rounded-2xl p-5">
-    <div className="flex items-start justify-between">
-      <div>
-        <p className="text-xs font-bold text-terracotta-700 uppercase tracking-wider">{label}</p>
-        <p className="text-3xl font-black text-terracotta-950 mt-1.5">{value ?? 0}</p>
-      </div>
-      <div className={`w-10 h-10 rounded-xl ${bg} border ${border} flex items-center justify-center`}>
-        <Icon className={`w-5 h-5 ${ic}`} />
-      </div>
-    </div>
-  </motion.div>
-);
-
-const WeeklyBarChart = ({ data }) => {
-  if (!data?.length) return <p className="text-terracotta-600 text-sm text-center py-8 font-semibold">No data yet</p>;
-
-  const fmtWeek = (isoStr) => {
-    // Weeks start Monday 00:00 UTC; in local time that is Sunday west of Greenwich.
-    return new Date(isoStr).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
-  };
-
+const WeeklyScores = ({ weeks }) => {
+  const [active, setActive] = useState(null);
+  const shown = weeks[active ?? weeks.length - 1];
   return (
-    <div className="flex items-end gap-2 h-36 pt-4">
-      {data.map((w, i) => {
-        const pct = w.avg_score_pct ?? 0;  // bar height is the score itself, out of 100%
-        return (
-          <div key={i} className="flex-1 flex flex-col items-center gap-1.5 group">
-            <span className="text-[10px] text-terracotta-700 opacity-0 group-hover:opacity-100 transition-opacity font-bold">
-              {(w.avg_score_pct ?? 0).toFixed(0)}%
-            </span>
-            <div className="w-full relative rounded-t-md overflow-hidden bg-white/50" style={{ height: '80px' }}>
-              <motion.div
-                initial={{ height: 0 }}
-                animate={{ height: `${pct}%` }}
-                transition={{ delay: i * 0.05, duration: 0.5, ease: 'easeOut' }}
-                className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-terracotta-600 to-terracotta-400 rounded-t-md"
-              />
-            </div>
-            <span className="text-[9px] text-terracotta-600 font-semibold">{fmtWeek(w.week_start)}</span>
-            {w.attempts > 0 && <span className="text-[9px] text-terracotta-500 font-medium">{w.attempts}×</span>}
+    <figure>
+      <figcaption className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <h2 className="text-2xl">Average quiz score by week</h2>
+        <p className="text-ink-soft" aria-live="polite"><strong className="text-ink">{pct(shown.avg_score_pct)}</strong> in the week of {weekOf(shown.week_start)}, {plural(shown.attempts, 'quiz', 'quizzes')}</p>
+      </figcaption>
+      <div className="relative mt-7 h-64 pl-12" onPointerLeave={() => setActive(null)}>
+        {[100, 50, 0].map(v => (
+          <div key={v} aria-hidden="true" className="absolute inset-x-0 flex -translate-y-1/2 items-center" style={{ top: `${100 - v}%` }}>
+            <span className="w-12 text-sm tabular-nums text-ink-soft">{v}%</span><span className={`h-px flex-1 ${v ? 'bg-line' : 'bg-ink-faint'}`} />
           </div>
-        );
-      })}
-    </div>
+        ))}
+        <ol className="relative flex h-full items-end">
+          {weeks.map((w, i) => (
+            <li key={w.week_start} className="flex h-full min-w-0 flex-1 justify-center">
+              <button type="button" onPointerEnter={() => setActive(i)} onFocus={() => setActive(i)} onBlur={() => setActive(null)} onClick={() => setActive(i)}
+                aria-label={`Week of ${weekOf(w.week_start)}: ${pct(w.avg_score_pct)}, ${plural(w.attempts, 'quiz', 'quizzes')}`} className="flex h-full w-full items-end justify-center rounded">
+                <motion.span initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.8, delay: 0.15 + (i / weeks.length) * 0.25, ease: EASE_OUT }}
+                  style={{ height: `${Math.max(w.avg_score_pct, 1)}%`, transformOrigin: 'bottom' }}
+                  className={`block w-[calc(100%-4px)] max-w-[56px] rounded-t transition-colors duration-150 ${active === null || active === i ? 'bg-tone' : 'bg-[#9fcfc8]'}`} />
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <ol aria-hidden="true" className="mt-2 flex pl-12 text-sm text-ink-soft">
+        {weeks.map((w, i) => <li key={w.week_start} className={`min-w-0 flex-1 whitespace-nowrap text-center ${(weeks.length - 1 - i) % Math.ceil(weeks.length / 5) ? 'invisible' : ''}`}>{weekOf(w.week_start)}</li>)}
+      </ol>
+    </figure>
+  );
+};
+
+/** Bars cut from each document's own paper. */
+const MostStudied = ({ docs }) => {
+  const max = docs[0].quiz_count;
+  return (
+    <section>
+      <h2 className="text-2xl">Most studied</h2>
+      <ol className="mt-6 space-y-6">
+        {docs.map((d, i) => (
+          <li key={d.document_id}>
+            <p className="flex items-baseline justify-between gap-4"><span className="truncate font-semibold">{bookTitle(d.filename)}</span><span className="shrink-0 text-ink-soft">{plural(d.quiz_count, 'quiz', 'quizzes')}</span></p>
+            <motion.div initial={{ clipPath: 'inset(0 100% 0 0 round 4px)' }} animate={{ clipPath: 'inset(0 0% 0 0 round 4px)' }} transition={{ duration: 0.9, delay: 0.2 + i * 0.06, ease: EASE_OUT }}
+              className="mt-2 h-10" style={{ width: `${Math.max((d.quiz_count / max) * 100, 2)}%` }}>
+              <Marble seed={d.filename} className="h-full w-full" />
+            </motion.div>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 };
 
 export default function Analytics() {
-  const [data, setData]       = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState('');
-
-  const load = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      setData(await apiJson('/analytics/dashboard'));
-    } catch (e) {
-      setError(e instanceof TypeError ? "Can't reach the server." : e.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { load(); }, []);
-
-  if (loading) return (
-    <div className="flex items-center justify-center h-64 gap-2">
-      <Loader2 className="w-5 h-5 text-terracotta-500 animate-spin" />
-      <span className="text-terracotta-700 text-sm font-semibold">Loading analytics…</span>
-    </div>
-  );
-
-  if (error) return (
-    <div className="glass rounded-2xl p-6 text-center border border-red-200">
-      <p className="text-red-700 text-sm font-bold">{error}</p>
-      <button onClick={load} className="mt-3 text-xs text-terracotta-700 hover:text-terracotta-950 flex items-center gap-1 mx-auto font-semibold">
-        <RefreshCw className="w-3.5 h-3.5" /> Retry
-      </button>
-    </div>
-  );
-
+  const { data, error, reload } = useRemote('/analytics/dashboard');
   return (
-    <div className="space-y-6 max-w-4xl">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-black text-terracotta-950">Analytics</h2>
-          <p className="text-terracotta-700 text-sm mt-0.5 font-medium">Your study performance at a glance</p>
-        </div>
-        <button aria-label="Refresh" onClick={load} className="p-2 rounded-xl glass glass-hover text-terracotta-600 hover:text-terracotta-900 transition-all">
-          <RefreshCw className="w-4 h-4" />
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {STAT_CARDS.map((cfg, i) => (
-          <StatCard key={cfg.key} i={i} label={cfg.label} value={data?.[cfg.key]}
-            icon={cfg.icon} bg={cfg.bg} ic={cfg.ic} border={cfg.border} />
-        ))}
-      </div>
-
-      <div className="glass rounded-2xl p-6">
-        <div className="flex items-center gap-2 mb-4">
-          <TrendingUp className="w-4 h-4 text-terracotta-500" />
-          <h3 className="text-sm font-bold text-terracotta-900">Weekly Score Trend</h3>
-          <span className="text-xs text-terracotta-600 ml-auto font-semibold">avg % correct</span>
-        </div>
-        <WeeklyBarChart data={data?.weekly_score_trend} />
-      </div>
-
-      {data?.most_studied_documents?.length > 0 && (
-        <div className="glass rounded-2xl p-6">
-          <div className="flex items-center gap-2 mb-4">
-            <BookOpen className="w-4 h-4 text-olive-600" />
-            <h3 className="text-sm font-bold text-terracotta-900">Most Studied</h3>
-          </div>
-          <div className="space-y-3">
-            {data.most_studied_documents.map((doc, i) => {
-              const maxCount = data.most_studied_documents[0]?.quiz_count ?? 1;
-              const pct = (doc.quiz_count / maxCount) * 100;
-              return (
-                <div key={doc.document_id} className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-terracotta-900 font-semibold truncate flex-1 mr-3">{doc.filename}</span>
-                    <span className="text-xs font-bold text-terracotta-600 shrink-0">{doc.quiz_count} quiz{doc.quiz_count !== 1 ? 'zes' : ''}</span>
-                  </div>
-                  <div className="h-1.5 bg-white/60 rounded-full overflow-hidden">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${pct}%` }}
-                      transition={{ delay: i * 0.1, duration: 0.5 }}
-                      className="h-full bg-gradient-to-r from-terracotta-500 to-olive-500 rounded-full"
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+    <div className="mx-auto max-w-6xl px-5 pb-20 pt-6 md:px-12 md:pt-8">
+      <PageHead title="Analytics"><Refresh onClick={reload} /></PageHead>
+      <Problem onRetry={reload}>{error}</Problem>
+      {!data ? !error && <div className="space-y-4" aria-label="Loading analytics"><div className="skeleton h-24" /><div className="skeleton h-72" /></div> : (
+        <div className="space-y-16">
+          <p className="max-w-[26ch] text-pretty font-display text-[1.75rem] font-semibold leading-snug md:text-[2.375rem]">
+            You have <Tally n={data.documents_uploaded} one="document" />, <Tally n={data.quizzes_generated} one="quiz" many="quizzes" /> and <Tally n={data.chat_messages_sent} one="chat message" />.
+          </p>
+          {data.weekly_score_trend.length > 0
+            ? <WeeklyScores weeks={data.weekly_score_trend} />
+            : <p className="max-w-[52ch] text-lg text-ink-soft">Finish a quiz and your average score for each week is drawn here.</p>}
+          {data.most_studied_documents.length > 0 && <MostStudied docs={data.most_studied_documents} />}
         </div>
       )}
     </div>
   );
 }
+
+const Tally = ({ n, one, many = `${one}s` }) => <span className="whitespace-nowrap text-tone-deep"><Count value={n} /> {n === 1 ? one : many}</span>;

@@ -12,12 +12,18 @@ import uuid
 
 import anyio
 from fastapi import HTTPException
+from minio.error import S3Error
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.circuit_breaker import s3_breaker
 from app.infrastructure.redis_client import get_redis
-from app.infrastructure.s3 import delete_from_s3, get_s3_client, upload_bytes_to_s3
+from app.infrastructure.s3 import (
+    delete_from_s3,
+    download_bytes_from_s3,
+    get_s3_client,
+    upload_bytes_to_s3,
+)
 from app.models import Document, User
 from app.repositories import document_repository
 from app.schemas.document import DocumentResponse
@@ -118,6 +124,40 @@ async def list_documents(
     return docs
 
 
+async def _own_document(db: AsyncSession, doc_id: int, current_user: User) -> Document:
+    doc = await document_repository.get_by_id(db, doc_id)
+    if not doc or doc.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return doc
+
+
+async def read_file(db: AsyncSession, doc_id: int, current_user: User) -> bytes:
+    """The original PDF, for its owner only."""
+    key = (await _own_document(db, doc_id, current_user)).minio_path
+
+    def download() -> bytes | None:
+        try:
+            return download_bytes_from_s3(get_s3_client(), settings.S3_BUCKET_NAME, key)
+        except S3Error as exc:
+            # A missing file is about this document, not a sign that storage is down.
+            if exc.code == "NoSuchKey":
+                return None
+            raise
+
+    try:
+        content = await s3_breaker.call(lambda: anyio.to_thread.run_sync(download))
+    except Exception as exc:
+        logger.error("Download from object storage failed: %s", exc)
+        raise HTTPException(
+            status_code=503, detail="File storage is unavailable. Please try again in a moment."
+        ) from exc
+    if content is None:
+        raise HTTPException(
+            status_code=404, detail="The original file is no longer stored. Upload it again to read it here."
+        )
+    return content
+
+
 async def _delete_object(key: str) -> None:
     try:
         await anyio.to_thread.run_sync(
@@ -130,9 +170,7 @@ async def _delete_object(key: str) -> None:
 async def delete_document(
     db: AsyncSession, doc_id: int, current_user: User
 ) -> dict:
-    doc = await document_repository.get_by_id(db, doc_id)
-    if not doc or doc.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Document not found")
+    doc = await _own_document(db, doc_id, current_user)
 
     # Vectors first: if this fails the document stays listed and can be deleted again,
     # instead of vanishing while its text keeps turning up in chat answers.
