@@ -5,7 +5,7 @@
  * In development:          falls back to http://localhost (Nginx from docker compose).
  */
 const DEV_DEFAULT = import.meta.env.DEV ? 'http://localhost' : '';
-export const API_BASE = (import.meta.env.VITE_API_URL || DEV_DEFAULT).replace(/\/+$/, '');
+const API_BASE = (import.meta.env.VITE_API_URL || DEV_DEFAULT).replace(/\/+$/, '');
 
 /* ─── Session ──────────────────────────────────────────────────────────────
  * The access token lives 15 minutes. A 7-day refresh token sits in an httpOnly cookie,

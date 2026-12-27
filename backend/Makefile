@@ -9,9 +9,8 @@
 #   make test        — run full test suite (needs local Postgres + Redis)
 #   make run         — start dev server with hot reload
 #   make migrate     — apply pending Alembic migrations
-#   make shell       — open a Python shell with app context
 
-.PHONY: lint lint-fix test run migrate shell
+.PHONY: lint lint-fix test test-file run migrate migrate-down migration
 
 # ── Linting ───────────────────────────────────────────────────────────────────
 # Ruff is a Rust-based Python linter — 100x faster than flake8.
@@ -21,10 +20,10 @@
 #   I   = isort (import ordering)
 #   UP  = pyupgrade (use modern Python syntax)
 lint:
-	ruff check app/ tests/
+	ruff check .
 
 lint-fix:
-	ruff check app/ tests/ --fix
+	ruff check . --fix
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
 # -v: verbose — show each test name as it runs
@@ -50,9 +49,3 @@ migrate-down:
 
 migration:
 	alembic revision --autogenerate -m "$(MSG)"
-
-# ── Utilities ─────────────────────────────────────────────────────────────────
-# Open an async Python shell with the SQLAlchemy session available.
-# Useful for running one-off queries against the dev database.
-shell:
-	python -c "import asyncio; from app.database import AsyncSessionLocal; print('Session available as: AsyncSessionLocal()')"

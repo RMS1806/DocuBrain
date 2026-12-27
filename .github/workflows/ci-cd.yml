@@ -72,7 +72,7 @@ jobs:
 
       - name: Run Ruff linter
         working-directory: backend
-        run: ruff check app/ tests/ --output-format=github
+        run: ruff check . --output-format=github
         # --output-format=github: formats errors as GitHub annotations
         # so they appear inline in the PR diff view
 
@@ -377,24 +377,3 @@ jobs:
           name: k6-smoke-production
           path: k6-smoke-results.json
           retention-days: 14
-
-      # ── Automatic rollback (commented — enable when you're confident) ────────
-      # If the smoke test fails, pull and restart the PREVIOUS image.
-      # Requires storing the previous SHA before deploying (add to deploy job).
-      #
-      # - name: Rollback on smoke failure
-      #   if: failure()
-      #   uses: appleboy/ssh-action@v1.0.3
-      #   with:
-      #     host:     ${{ secrets.DEPLOY_HOST }}
-      #     username: ${{ secrets.DEPLOY_USER }}
-      #     key:      ${{ secrets.DEPLOY_KEY }}
-      #     script: |
-      #       PREV_IMAGE="${{ secrets.DOCKER_USERNAME }}/docubrain:${{ needs.deploy.outputs.previous_sha }}"
-      #       docker stop docubrain_backend
-      #       docker rm   docubrain_backend
-      #       docker run -d --name docubrain_backend --restart unless-stopped \
-      #         --env-file ${{ secrets.DEPLOY_ENV_FILE }} \
-      #         --network docubrain_network \
-      #         "$PREV_IMAGE"
-      #       echo "ROLLED BACK to $PREV_IMAGE"

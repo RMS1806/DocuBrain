@@ -21,16 +21,13 @@ _STUDY = {"documents:read", "documents:write", "chat:read", "chat:write", "quiz:
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "client": _STUDY,
-    "professional": _STUDY,  # accounts from before the app became single-user
     "admin": _STUDY | {"ops:read", "ops:manage"},
 }
 
 
 def role_of(user: User) -> str:
-    if (user.email or "").lower() in settings.ADMIN_EMAILS:
-        return "admin"
-    # Unknown or empty roles in old rows get the ordinary one, never more.
-    return user.role if user.role in ("client", "professional") else "client"
+    # The role column is ignored: old rows may say "professional", which no longer differs.
+    return "admin" if (user.email or "").lower() in settings.ADMIN_EMAILS else "client"
 
 
 def permissions_of(user: User) -> set[str]:

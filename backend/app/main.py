@@ -22,7 +22,7 @@ from app.core.rate_limiter import general_rate_limit
 from app.database import async_engine, replica_engine, wait_for_db
 from app.infrastructure.redis_client import close_redis
 from app.infrastructure.s3 import ensure_bucket, get_s3_client
-from app.api.v1 import auth, documents, chat, network, quiz, progress, ws, analytics, ops
+from app.api.v1 import auth, documents, chat, quiz, progress, ws, analytics, ops
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -82,7 +82,6 @@ app.include_router(auth.router)
 # Auth router is excluded — users aren't authenticated there yet (login/register are open).
 app.include_router(documents.router, dependencies=[Depends(general_rate_limit)])
 app.include_router(chat.router, dependencies=[Depends(general_rate_limit)])
-app.include_router(network.router, dependencies=[Depends(general_rate_limit)])
 app.include_router(quiz.router, dependencies=[Depends(general_rate_limit)])
 app.include_router(progress.router, dependencies=[Depends(general_rate_limit)])
 app.include_router(analytics.router, dependencies=[Depends(general_rate_limit)])

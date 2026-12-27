@@ -16,10 +16,6 @@ env/
 node_modules/
 dist/
 
-# Local upload/data directories (never commit test files or vector data)
-backend/uploaded_files/
-backend/uploads/
-backend/chroma_db/
 *.pdf
 
 # k6 result dumps (can be large — keep locally, not in git)

@@ -1,9 +1,6 @@
 # ── DocuBrain .dockerignore ───────────────────────────────────────────────────
 # Prevents local dev artifacts and heavy caches from bloating the Docker context.
 
-# Local vector DB data (persisted via Docker volume, NOT baked into image)
-chroma_db/
-
 # Python caches
 __pycache__/
 *.pyc
@@ -27,10 +24,6 @@ env/
 .idea/
 *.swp
 *.swo
-
-# Local upload directories (data lives in MinIO, not in image)
-uploaded_files/
-uploads/
 
 # Documentation (not needed in production image)
 *.md

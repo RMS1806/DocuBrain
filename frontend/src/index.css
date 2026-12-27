@@ -71,13 +71,6 @@ body {
 ::-webkit-scrollbar-thumb { background: rgba(181,71,54,0.30); border-radius: 99px; }
 ::-webkit-scrollbar-thumb:hover { background: #b54736; }
 
-/* ── Flashcard flip ────────────────────────────────────────────────────────── */
-.flip-card { perspective: 1000px; }
-.flip-card-inner { transition: transform 0.55s cubic-bezier(0.4,0,0.2,1); transform-style: preserve-3d; }
-.flip-card.flipped .flip-card-inner { transform: rotateY(180deg); }
-.flip-card-front, .flip-card-back { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-.flip-card-back { transform: rotateY(180deg); }
-
 /* ── Selection ─────────────────────────────────────────────────────────────── */
 ::selection { background: #f4cfc5; color: #2C1A10; }
 
