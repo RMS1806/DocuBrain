@@ -24,6 +24,7 @@ RUN npm run build
 
 # ── Production image: static files behind Nginx, no Node.js at runtime ─────────
 FROM nginx:stable-alpine AS runtime
+RUN apk upgrade --no-cache
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 EXPOSE 80

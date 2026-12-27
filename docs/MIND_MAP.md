@@ -53,6 +53,10 @@ mindmap
       ops_tasks - AI health checks, old-document copy
     Safety - backend/app/core
       circuit_breaker - stop calling a dead service
+      security - passwords and tokens
+      rate_limiter - stop guessing and overuse
+      middleware - headers, size limits, request ids
+      tls - check who the database and Redis really are
       rbac - who may do what
       rate_limiter - production only
       middleware - errors, metrics, request ids

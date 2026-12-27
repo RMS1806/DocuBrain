@@ -18,9 +18,10 @@ export default function useNotifications(onMessage) {
       let token;
       try { token = await getFreshToken(); } catch { retry(); return; }
       if (stopped || !token) return;
-      ws = new WebSocket(notificationsUrl(token));
-      ws.onopen = () => { attempt = 0; };
+      ws = new WebSocket(notificationsUrl());
+      ws.onopen = () => { ws.send(token); };  // not in the address, which servers write to their logs
       ws.onmessage = (e) => {
+        attempt = 0;
         try { handler.current(JSON.parse(e.data)); } catch { /* not ours */ }
       };
       ws.onclose = retry;

@@ -49,6 +49,10 @@ const soakWords = () => (tree) => {
 };
 const WHILE_STREAMING = [soakWords];
 
+/* A PDF can carry hidden instructions that make the AI write a link or a picture whose address
+   sends the conversation to a stranger. Pictures load by themselves, so neither is allowed. */
+const UNSAFE = ['a', 'img'];
+
 const Question = ({ text, fresh }) => (
   <motion.h2 initial={fresh ? { opacity: 0, y: 32 } : false} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE_OUT }}
     className={`max-w-[34ch] whitespace-pre-wrap text-pretty text-tone-deep [overflow-wrap:anywhere] ${text.length > 180 ? '!max-w-[60ch] text-lg' : 'text-[1.625rem]'}`}>
@@ -63,7 +67,7 @@ const Answer = ({ msg, isStreaming }) => {
   );
   return (
     <>
-      <div className="prose-answer"><Markdown rehypePlugins={isStreaming ? WHILE_STREAMING : undefined}>{msg.content}</Markdown></div>
+      <div className="prose-answer"><Markdown disallowedElements={UNSAFE} unwrapDisallowed rehypePlugins={isStreaming ? WHILE_STREAMING : undefined}>{msg.content}</Markdown></div>
       {msg.sources?.length > 0 && (
         <motion.ul initial={isStreaming ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE_OUT }}
           aria-label="Taken from" className="mt-5 flex flex-wrap gap-x-5 gap-y-2.5">

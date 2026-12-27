@@ -4,7 +4,8 @@
 # All transitive deps (grpcio, protobuf, etc.) are pulled in automatically.
 
 # ── Web Framework ─────────────────────────────────────────────────────────────
-fastapi==0.124.0
+fastapi==0.169.0
+starlette==1.11.2                   # FastAPI's core; pinned because its security fixes matter
 uvicorn==0.38.0
 python-multipart==0.0.32            # Required for FastAPI UploadFile
 
@@ -23,15 +24,15 @@ minio==7.2.20                       # S3-compatible client (MinIO / AWS S3)
 
 # ── AI / RAG Pipeline ────────────────────────────────────────────────────────
 google-genai==2.10.0          # Gemini SDK (embeddings, chat, quizzes)
-pinecone==9.1.0                     # Vector database client
+pinecone==11.1.0                    # Vector database client
 
 # ── PDF Processing ────────────────────────────────────────────────────────────
-pypdf==6.14.2                       # PDF text extraction (lightweight)
+pypdf==7.4.2                        # PDF text extraction (lightweight)
 
 # ── Auth & Security ──────────────────────────────────────────────────────────
-passlib==1.7.4                      # Password hashing
-bcrypt==4.0.1                       # bcrypt backend for passlib
-python-jose[cryptography]==3.5.0    # JWT encode/decode
+bcrypt==5.1.0                       # Password hashing
+PyJWT==2.15.1                       # JWT encode/decode
+certifi                             # Public certificate authorities; unpinned on purpose, newest is safest
 python-magic==0.4.27                # MIME type detection (file upload security)
 
 # ── Validation ────────────────────────────────────────────────────────────────
@@ -42,4 +43,4 @@ pydantic==2.13.4                    # Already a FastAPI dep, pinned for clarity
 prometheus-client==0.25.0           # Exposes /metrics in Prometheus text format
 
 # ── Async ─────────────────────────────────────────────────────────────────────
-anyio==4.14.1                       # Thread executor for sync SDKs
+anyio==4.16.0                       # Thread executor for sync SDKs

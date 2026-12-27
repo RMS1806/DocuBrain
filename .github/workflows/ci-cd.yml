@@ -48,6 +48,10 @@ concurrency:
 # ══════════════════════════════════════════════════════════════════════════════
 # Cheapest check — catches syntax errors, unused imports, style violations.
 # Runs first so we don't waste 2 minutes on tests just to fail on a typo.
+# The token GitHub hands these jobs can read the code and nothing else.
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Lint
@@ -57,12 +61,12 @@ jobs:
       # actions/checkout: clones your repo into the runner VM.
       # Without this, the VM has no code at all.
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       # actions/setup-python: installs Python and sets it as the default.
       # Uses GitHub's tool cache — much faster than apt-get install python3.
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.11"
           cache: pip            # cache pip downloads between runs (speeds up install)
@@ -132,10 +136,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.11"
           cache: pip
@@ -161,7 +165,7 @@ jobs:
       # download and inspect them from the Actions tab, even after the job ends.
       - name: Upload test results
         if: always()    # run even if tests failed — you want the report either way
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: test-results
           path: backend/.pytest_cache/
@@ -187,7 +191,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       # docker/setup-buildx-action: enables BuildKit, Docker's modern build engine.
       # BuildKit supports:
@@ -195,13 +199,13 @@ jobs:
       #   - Better layer caching (including remote cache via --cache-from)
       #   - Build secrets that don't appear in image layers
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3
 
       # Log in to Docker Hub using secrets (never hard-coded).
       # DOCKER_PASSWORD should be a Docker Hub Access Token, not your account password.
       # Tokens are revocable without changing your password.
       - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
@@ -215,7 +219,7 @@ jobs:
       # for humans; the SHA tag is what deployment manifests and audit logs use.
       - name: Generate image metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5
         with:
           images: ${{ secrets.DOCKER_USERNAME }}/docubrain
           tags: |
@@ -227,7 +231,7 @@ jobs:
       # stored in the Docker Hub registry. First build is slow; subsequent
       # builds skip unchanged layers — typically 3-5x faster.
       - name: Build and push
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25  # v5
         with:
           context: ./backend
           push: true
@@ -258,7 +262,7 @@ jobs:
         # appleboy/ssh-action: opens an SSH connection to your server and runs
         # the script block. The private key is stored as a GitHub Secret and
         # never written to disk on the runner.
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@029f5b4aeeeb58fdfe1410a5d17f967dacf36262  # v1.0.3
         with:
           host:     ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
@@ -342,7 +346,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       # Install k6 on the runner using the official Grafana package repository.
       # k6 is a single Go binary — installation is fast (~10 seconds).
@@ -372,7 +376,7 @@ jobs:
       # useful for debugging a post-deploy failure without SSH-ing into the server.
       - name: Upload smoke test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: k6-smoke-production
           path: k6-smoke-results.json

@@ -128,9 +128,8 @@ export const apiJson = async (path, { json, ...options } = {}) => {
 };
 
 /** The notifications socket lives on the API host, which isn't the page's host. */
-export const notificationsUrl = (token) => {
+export const notificationsUrl = () => {
   const url = new URL('/ws/notifications', API_BASE || window.location.origin);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  url.searchParams.set('token', token);
   return url.href;
 };

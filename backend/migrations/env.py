@@ -16,7 +16,7 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from app.database import SYNC_DATABASE_URL, Base
+from app.database import SYNC_DATABASE_URL, Base, sync_connect_args
 
 # Importing the package registers every model in Base.metadata. Without it, autogenerate
 # would see the tables as removed and generate DROP TABLEs.
@@ -55,6 +55,7 @@ def run_migrations_online() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=sync_connect_args,
     )
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)

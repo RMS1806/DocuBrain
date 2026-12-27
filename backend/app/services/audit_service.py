@@ -12,7 +12,7 @@ Usage (in a FastAPI route handler):
         action="document.upload",
         resource_id=doc.id,
         metadata={"filename": file.filename, "size_bytes": len(content)},
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
     )
 
 The background task runs after the response is sent to the client, so a

@@ -20,8 +20,16 @@ class Settings:
         self.ACCESS_TOKEN_EXPIRE_MINUTES: int = 15   # short-lived: 15 min
         self.REFRESH_TOKEN_EXPIRE_DAYS: int = 7      # long-lived: 7 days in Redis
 
-        # "development" | "production" — controls cookie Secure + SameSite flags
-        self.ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development")
+        # "development" relaxes cookies, rate limits and /docs. Anything else, including not
+        # set at all, gets the strict settings: forgetting this must not open the app up.
+        self.ENVIRONMENT: str = os.getenv("ENVIRONMENT") or "production"
+        # Password for reading /metrics outside development. Not set = nobody can.
+        self.METRICS_TOKEN: str = os.getenv("METRICS_TOKEN", "")
+        # Header in which the hosting provider puts the visitor's address, overwriting anything
+        # the visitor sent. Render's front (Cloudflare) uses this one. Empty = the connection's.
+        self.CLIENT_IP_HEADER: str = os.getenv("CLIENT_IP_HEADER") or (
+            "cf-connecting-ip" if os.getenv("RENDER") else ""
+        )
 
         # ── Database ──────────────────────────────────────────────────────────
         self.DATABASE_URL: str = os.getenv("DATABASE_URL", "")
@@ -74,14 +82,22 @@ class Settings:
 
         # Comma-separated list of explicitly allowed origins.
         # Example production value: "https://docubrain.vercel.app,https://docubrain-staging.vercel.app"
-        # FRONTEND_URL and localhost are always allowed as well. Browsers send origins
-        # without a trailing slash, so strip one if it was typed.
+        # FRONTEND_URL is always allowed as well, and localhost in development. Browsers send
+        # origins without a trailing slash, so strip one if it was typed.
         _raw = os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
-        _origins = [o.strip().rstrip("/") for o in [*_raw, self.FRONTEND_URL, "http://localhost:5173"]]
-        self.ALLOWED_ORIGINS: list[str] = list(dict.fromkeys(o for o in _origins if o))
+        _origins = [o.strip().rstrip("/") for o in [*_raw, self.FRONTEND_URL]]
+        if self.is_production:
+            _origins = [o for o in _origins if not o.startswith(("http://localhost", "http://127.0.0.1"))]
+        else:
+            _origins.append("http://localhost:5173")
+        self.ALLOWED_ORIGINS: list[str] = list(dict.fromkeys(o for o in _origins if o and o != "*"))
+
+    @property
+    def is_production(self) -> bool:
+        return self.ENVIRONMENT != "development"
 
     def validate(self) -> None:
-        """Crash loudly at startup if any critical variable is missing."""
+        """Crash loudly at startup if any critical variable is missing or too weak."""
         required = {
             "SECRET_KEY": self.SECRET_KEY,
             "DATABASE_URL": self.DATABASE_URL,
@@ -93,6 +109,12 @@ class Settings:
             raise RuntimeError(
                 f"Missing required environment variables: {', '.join(missing)}\n"
                 "Check your .env file or deployment secrets."
+            )
+        # Whoever guesses this key can sign in as anyone, and guessing happens offline.
+        if self.is_production and len(self.SECRET_KEY) < 32:
+            raise RuntimeError(
+                "SECRET_KEY is too short to be safe. Set one of at least 32 characters, for example "
+                "from: python -c 'import secrets; print(secrets.token_hex(32))'"
             )
 
 

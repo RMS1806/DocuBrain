@@ -4,9 +4,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.dependencies import client_ip
+from app.core.rate_limiter import chat_rate_limit
 from app.core.rbac import require_permission
 from app.database import get_db
 from app.models import User
+from app.schemas.common import RowId
 from app.schemas.chat import ChatMessageResponse, ChatSessionResponse, SendMessageRequest
 from app.services import audit_service, chat_service
 
@@ -31,7 +34,7 @@ async def list_sessions(
 
 @router.get("/sessions/{session_id}", response_model=List[ChatMessageResponse])
 async def get_messages(
-    session_id: int,
+    session_id: RowId,
     current_user: User = Depends(require_permission("chat:read")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -40,7 +43,7 @@ async def get_messages(
 
 @router.delete("/sessions/{session_id}", status_code=204)
 async def delete_session(
-    session_id: int,
+    session_id: RowId,
     current_user: User = Depends(require_permission("chat:write")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -49,12 +52,13 @@ async def delete_session(
 
 @router.post("/sessions/{session_id}/stream")
 async def stream_message(
-    session_id: int,
+    session_id: RowId,
     body: SendMessageRequest,
     request: Request,
     background_tasks: BackgroundTasks,
     current_user: User = Depends(require_permission("chat:write")),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(chat_rate_limit),
 ):
     generator = await chat_service.stream_response(
         db, session_id, body.content, current_user
@@ -65,7 +69,7 @@ async def stream_message(
         action=audit_service.Action.CHAT_QUERY,
         resource_id=session_id,
         metadata={"query_length": len(body.content)},
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_ip(request),
     )
     return StreamingResponse(
         generator,

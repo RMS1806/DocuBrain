@@ -20,11 +20,13 @@ import json
 import pypdf
 import redis as redis_sync
 from celery import Celery
+from celery.exceptions import SoftTimeLimitExceeded
 from celery.utils.log import get_task_logger
 from pypdf.errors import PyPdfError
 
 from app import models
 from app.config import settings
+from app.core.tls import verified_redis_url
 from app.database import SessionLocal
 from app.infrastructure.gemini_client import is_quota_error
 from app.infrastructure.redis_client import normalise_redis_url
@@ -34,15 +36,7 @@ from app.services.rag_service import add_to_vector_store, delete_from_vector_sto
 logger = get_task_logger(__name__)
 
 
-def _build_broker_url() -> str:
-    url = normalise_redis_url(settings.CELERY_BROKER_URL)
-    if url.startswith("rediss://") and "ssl_cert_reqs" not in url:
-        sep = "&" if "?" in url else "?"
-        url = f"{url}{sep}ssl_cert_reqs=CERT_NONE"
-    return url
-
-
-BROKER_URL = _build_broker_url()
+BROKER_URL = verified_redis_url(normalise_redis_url(settings.CELERY_BROKER_URL))
 
 celery_app = Celery(
     "docubrain", broker=BROKER_URL, backend=BROKER_URL, include=["app.workers.ops_tasks"]
@@ -54,7 +48,13 @@ celery_app.conf.update(
     task_ignore_result=True,  # status lives in the documents table; nobody reads results
     worker_prefetch_multiplier=1,
     task_track_started=True,
+    # A file built to keep the parser busy must not hold up everyone else's.
+    task_soft_time_limit=600,
+    task_time_limit=660,
 )
+
+MAX_PAGES = 3000
+MAX_TEXT = 6_000_000  # characters; a 1000-page textbook has about 3 million
 
 
 class UnreadablePdfError(Exception):
@@ -107,8 +107,16 @@ def extract_pdf_text(pdf_bytes: bytes) -> str:
         reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
         if reader.is_encrypted and not reader.decrypt(""):
             raise UnreadablePdfError("This PDF is password-protected.")
-        text = "\n".join(page.extract_text() or "" for page in reader.pages)
-    except PyPdfError as exc:
+        if len(reader.pages) > MAX_PAGES:
+            raise UnreadablePdfError(f"This PDF has more than {MAX_PAGES} pages. Please split it up.")
+        parts, size = [], 0
+        for page in reader.pages:
+            parts.append(page.extract_text() or "")
+            size += len(parts[-1])
+            if size > MAX_TEXT:
+                raise UnreadablePdfError("This PDF has too much text in it. Please split it up.")
+        text = "\n".join(parts)
+    except (PyPdfError, RecursionError) as exc:
         raise UnreadablePdfError("This PDF is damaged and can't be read.") from exc
 
     # Postgres text columns reject NUL; lone surrogates can't be encoded as UTF-8.
@@ -155,7 +163,9 @@ def process_document_task(self, doc_id: int):
             delete_from_vector_store(doc_id)
             return
 
-    except UnreadablePdfError as exc:
+    except (UnreadablePdfError, SoftTimeLimitExceeded) as exc:
+        if isinstance(exc, SoftTimeLimitExceeded):
+            exc = UnreadablePdfError("This PDF took too long to read. Please split it up or save it again.")
         logger.warning("doc_id=%d can't be processed: %s", doc_id, exc)
         _set_doc_status(doc_id, "failed", str(exc))
         _publish_status(user_id, doc_id, filename, "failed", str(exc))

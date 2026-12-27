@@ -2,38 +2,31 @@
 
 # ── Stage 1: Dependency installer ──────────────────────────────────────────────
 # Separate stage so requirements are cached independently of app code changes.
-FROM python:3.11-slim AS builder
+# Alpine rather than Debian: far fewer system packages, so far fewer holes to patch.
+FROM python:3.11-alpine AS builder
 
 WORKDIR /build
 
-# System dependencies required by libmagic and psycopg2
-RUN apt-get update && apt-get install -y \
-    libmagic1 \
-    libpq-dev \
-    gcc \
-    && rm -rf /var/lib/apt/lists/*
-
 COPY requirements.txt .
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+# --only-binary: every package has a ready-made build for Alpine, so no compiler is needed.
+RUN pip install --no-cache-dir --only-binary :all: --prefix=/install -r requirements.txt
 
 
 # ── Stage 2: Runtime image ─────────────────────────────────────────────────────
-FROM python:3.11-slim AS runtime
+FROM python:3.11-alpine AS runtime
 
-# Re-install only the runtime system libs (no build tools)
-RUN apt-get update && apt-get install -y \
-    libmagic1 \
-    libpq5 \
-    && rm -rf /var/lib/apt/lists/*
+# Security updates first, then libmagic, which recognises PDFs by their contents
+RUN apk upgrade --no-cache && apk add --no-cache libmagic
 
 # Copy installed Python packages from builder stage
 COPY --from=builder /install /usr/local
+# Nothing is installed at runtime, and an installer is only useful to an intruder.
+RUN pip uninstall -y pip setuptools wheel
 
 WORKDIR /code
 
 # ── Non-root user for security ─────────────────────────────────────────────────
-RUN groupadd --system appgroup && \
-    useradd --system --create-home --gid appgroup appuser
+RUN addgroup -S appgroup && adduser -S -G appgroup appuser
 
 # Copy application code
 COPY --chown=appuser:appgroup . .
