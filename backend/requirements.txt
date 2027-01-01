@@ -4,7 +4,7 @@
 # All transitive deps (grpcio, protobuf, etc.) are pulled in automatically.
 
 # ── Web Framework ─────────────────────────────────────────────────────────────
-fastapi==0.169.0
+fastapi==0.169.1
 starlette==1.11.2                   # FastAPI's core; pinned because its security fixes matter
 uvicorn==0.38.0
 python-multipart==0.0.37            # Required for FastAPI UploadFile
